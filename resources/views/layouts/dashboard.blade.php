@@ -160,6 +160,24 @@
                                     <span>Lembur</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('organization*') ? 'active' : '' }}">
+                                <a href="{{ url('/organization') }}" class='sidebar-link'>
+                                    <i class="bi bi-diagram-3"></i>
+                                    <span>Struktur Organisasi</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('approvals*') ? 'active' : '' }}">
+                                <a href="{{ url('/approvals') }}" class='sidebar-link'>
+                                    <i class="bi bi-check2-square"></i>
+                                    <span>Persetujuan</span>
+                                </a>
+                            </li>
+                                                                                                                                                                        <li class="sidebar-item {{ request()->is('audit-logs*') ? 'active' : '' }}">
+                                <a href="{{ url('/audit-logs') }}" class='sidebar-link'>
+                                    <i class="bi bi-journal-text"></i>
+                                    <span>Audit Log</span>
+                                </a>
+                            </li>
                         @endif
 
                         @if (in_array(session('role'), ['Manager', 'Data Entry', 'Developer']))
@@ -167,6 +185,24 @@
                                 <a href="{{ url('/dashboard') }}" class='sidebar-link'>
                                     <i class="bi bi-grid-fill"></i>
                                     <span>Dashboard</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('employees*') ? 'active' : '' }}">
+                                <a href="{{ url('/employees') }}" class='sidebar-link'>
+                                    <i class="bi bi-people-fill"></i>
+                                    <span>{{ session('role') === 'Manager' ? 'Tim Saya' : 'Data Saya' }}</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('organization*') ? 'active' : '' }}">
+                                <a href="{{ url('/organization') }}" class='sidebar-link'>
+                                    <i class="bi bi-diagram-3"></i>
+                                    <span>Struktur Organisasi</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('approvals*') ? 'active' : '' }}">
+                                <a href="{{ url('/approvals') }}" class='sidebar-link'>
+                                    <i class="bi bi-check2-square"></i>
+                                    <span>Persetujuan</span>
                                 </a>
                             </li>
                             <li class="sidebar-item {{ request()->is('tasks') ? 'active' : '' }}">
@@ -199,7 +235,7 @@
                                     <span>Lembur</span>
                                 </a>
                             </li>
-                        @endif
+                                                                                                            @endif
 
                         <li class="sidebar-item">
                             <form method="POST" action="{{ route('logout') }}">

@@ -2,18 +2,26 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\CompanySetting;
 use App\Models\Payroll;
+use App\Services\AuditLogger;
 use App\Services\PayrollPeriodService;
 use App\Support\Terbilang;
 use Illuminate\Http\Request;
 
 class PayrollController extends Controller
 {
+    use CurrentEmployee;
+
+    public function __construct(private AuditLogger $audit) {}
+
     public function index()
     {
+        // Payroll hanya HR + diri sendiri, termasuk untuk Manager:
+        // atasan tidak melihat gaji bawahannya.
         $payrolls = Payroll::with(['employee', 'period'])
-            ->when(session('role') !== 'HR', fn ($query) => $query->where('employee_id', session('employee_id')))
+            ->when(! $this->isHr(), fn ($query) => $query->where('employee_id', $this->employeeId()))
             ->latest('pay_date')
             ->get();
 
@@ -62,11 +70,26 @@ class PayrollController extends Controller
             'other_deductions' => 'required|numeric|min:0',
         ]);
 
+        $oldValues = [
+            'other_earnings' => $payroll->other_earnings,
+            'other_deductions' => $payroll->other_deductions,
+            'net_salary' => $payroll->net_salary,
+        ];
+
         $service->recalculate(
             $payroll,
             (float) $validated['other_earnings'],
             (float) $validated['other_deductions'],
         );
+
+        $payroll->refresh();
+        $this->audit->log('payroll_adjusted', $payroll,
+            "Payroll {$payroll->employee_name} disesuaikan",
+            $oldValues,
+            ['other_earnings' => $payroll->other_earnings,
+                'other_deductions' => $payroll->other_deductions,
+                'net_salary' => $payroll->net_salary],
+            $this->currentEmployee());
 
         return redirect()->route('payroll-periods.show', $payroll->payroll_period_id)
             ->with('success', 'Payroll dihitung ulang.');
@@ -75,6 +98,9 @@ class PayrollController extends Controller
     public function destroy(Payroll $payroll)
     {
         $this->authorizeHrAndUnlocked($payroll);
+        $this->audit->log('deleted', $payroll,
+            "Payroll {$payroll->employee_name} dihapus",
+            ['net_salary' => $payroll->net_salary], null, $this->currentEmployee());
         $payroll->delete();
 
         return redirect()->route('payrolls.index')
@@ -83,14 +109,14 @@ class PayrollController extends Controller
 
     private function authorizePayrollAccess(Payroll $payroll): void
     {
-        if (session('role') !== 'HR' && (int) session('employee_id') !== $payroll->employee_id) {
+        if (! $this->isHr() && $this->employeeId() !== $payroll->employee_id) {
             abort(403, 'Unauthorized action.');
         }
     }
 
     private function authorizeHrAndUnlocked(Payroll $payroll): void
     {
-        if (session('role') !== 'HR') {
+        if (! $this->isHr()) {
             abort(403, 'Unauthorized action.');
         }
 

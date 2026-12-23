@@ -2,66 +2,152 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Role;
+use App\Services\AuditLogger;
+use App\Services\EmployeeHistoryRecorder;
+use App\Services\OrganizationService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+/**
+ * Data karyawan dengan lingkup Fase 3:
+ * HR melihat/mengelola semua; Manager melihat tim + dirinya;
+ * karyawan biasa hanya dirinya di daftar ini (nama rekan lain ada di
+ * Struktur Organisasi tanpa data sensitif). Gaji/bank/BPJS hanya
+ * ditampilkan ke HR.
+ */
 class EmployeeController extends Controller
 {
+    use CurrentEmployee;
+
+    public function __construct(
+        private OrganizationService $organization,
+        private EmployeeHistoryRecorder $historyRecorder,
+        private AuditLogger $audit,
+    ) {}
+
     public function index()
     {
-        $employees = Employee::all();
+        $visibleIds = $this->visibleEmployeeIds();
 
-        return view('employees.index', compact('employees'));
+        $employees = Employee::query()
+            ->with(['department', 'role', 'supervisor'])
+            ->when($visibleIds !== null,
+                fn ($query) => $query->whereIn('id', $visibleIds))
+            ->orderBy('fullname')
+            ->get();
+
+        return view('employees.index', [
+            'employees' => $employees,
+            'isHr' => $this->isHr(),
+            'currentEmployeeId' => $this->employeeId(),
+        ]);
     }
 
     public function create()
     {
-        $departments = Department::all();
-        $roles = Role::all();
+        abort_unless($this->hasPermission('employees.manage'), 403);
 
-        return view('employees.create', compact('departments', 'roles'));
+        return view('employees.create', [
+            'departments' => Department::orderBy('name')->get(),
+            'roles' => Role::orderBy('title')->get(),
+            'supervisors' => $this->supervisorOptions(),
+            'statuses' => Employee::STATUSES,
+        ]);
     }
 
     public function store(Request $request)
     {
-        Employee::create($this->validatedData($request));
+        abort_unless($this->hasPermission('employees.manage'), 403);
+
+        $employee = Employee::create($this->validatedData($request));
+
+        $this->audit->log('created', $employee,
+            "Karyawan {$employee->fullname} dibuat",
+            null, $employee->getAttributes(), $this->currentEmployee());
 
         return redirect()->route('employees.index')->with('success', 'Employee created successfully.');
     }
 
     public function show(int $id)
     {
-        $employee = Employee::findOrFail($id);
+        $employee = Employee::with(['department', 'role', 'supervisor'])
+            ->findOrFail($id);
 
-        return view('employees.show', compact('employee'));
+        abort_unless($this->canViewEmployee($employee), 403);
+
+        $isOwnerOrHr = $this->isHr() || $this->employeeId() === $employee->id;
+
+        return view('employees.show', [
+            'employee' => $employee,
+            'isHr' => $this->isHr(),
+            // Riwayat (termasuk gaji) dan dokumen hanya HR/pemilik.
+            'histories' => $isOwnerOrHr
+                ? $employee->histories()->with('changer')->get()
+                : collect(),
+            'documents' => $isOwnerOrHr
+                ? $employee->documents()->with('uploader')->get()
+                : collect(),
+            'canManageDocuments' => $isOwnerOrHr,
+        ]);
     }
 
     public function edit(int $id)
     {
-        $employee = Employee::find($id);
-        $departments = Department::all();
-        $roles = Role::all();
+        abort_unless($this->hasPermission('employees.manage'), 403);
 
-        return view('employees.edit', compact('employee', 'departments', 'roles'));
+        $employee = Employee::findOrFail($id);
+
+        return view('employees.edit', [
+            'employee' => $employee,
+            'departments' => Department::orderBy('name')->get(),
+            'roles' => Role::orderBy('title')->get(),
+            'supervisors' => $this->supervisorOptions($employee),
+            'statuses' => Employee::STATUSES,
+        ]);
     }
 
     public function update(Request $request, int $id)
     {
+        abort_unless($this->hasPermission('employees.manage'), 403);
+
         $employee = Employee::findOrFail($id);
+        $oldAttributes = $employee->getAttributes();
+
         $employee->update($this->validatedData($request, $employee));
+
+        $this->historyRecorder->recordChanges(
+            $employee, $oldAttributes, $this->currentEmployee());
+        $this->audit->logModelChange('updated', $employee, $oldAttributes,
+            "Data karyawan {$employee->fullname} diubah", $this->currentEmployee());
 
         return redirect()->route('employees.index')->with('success', 'Employee updated successfully.');
     }
 
     public function destroy(int $id)
     {
+        abort_unless($this->hasPermission('employees.manage'), 403);
+
         $employee = Employee::findOrFail($id);
+        $this->audit->log('deleted', $employee,
+            "Karyawan {$employee->fullname} dihapus",
+            $employee->getAttributes(), null, $this->currentEmployee());
         $employee->delete();
 
         return redirect()->route('employees.index')->with('success', 'Employee deleted successfully.');
+    }
+
+    /** Pilihan atasan: karyawan yang masih bekerja, selain dirinya. */
+    private function supervisorOptions(?Employee $employee = null)
+    {
+        return Employee::query()
+            ->working()
+            ->when($employee, fn ($query) => $query->whereKeyNot($employee->id))
+            ->orderBy('fullname')
+            ->get(['id', 'fullname', 'position']);
     }
 
     private function validatedData(Request $request, ?Employee $employee = null): array
@@ -76,15 +162,21 @@ class EmployeeController extends Controller
                 'required', 'email',
                 Rule::unique('employees', 'email')->ignore($employee?->id),
             ],
-            'phone_number' => 'required|string|max:15',
-            'address' => 'required',
-            'birth_date' => 'required|date',
+            'phone_number' => 'nullable|string|max:20',
+            'address' => 'nullable|string|max:500',
+            'birth_date' => 'nullable|date',
             'hire_date' => 'required|date',
             'department_id' => 'required|exists:departments,id',
             'role_id' => 'required|exists:roles,id',
+            'supervisor_id' => 'nullable|integer|exists:employees,id',
+            'branch' => 'nullable|string|max:100',
             'position' => 'nullable|string|max:100',
             'employment_type' => 'nullable|in:PKWT,PKWTT',
-            'status' => 'required|string',
+            'status' => ['required', Rule::in(array_keys(Employee::STATUSES))],
+            'contract_end_date' => 'nullable|date|after_or_equal:hire_date',
+            'probation_end_date' => 'nullable|date|after_or_equal:hire_date',
+            'resign_date' => 'nullable|date',
+            'annual_leave_quota' => 'nullable|integer|min:0|max:365',
             'salary' => 'required|numeric|min:0',
             'position_allowance' => 'nullable|numeric|min:0',
             'transport_allowance' => 'nullable|numeric|min:0',
@@ -97,12 +189,26 @@ class EmployeeController extends Controller
             'bpjs_employment_number' => 'nullable|string|max:50',
         ]);
 
+        $this->organization->assertValidSupervisor(
+            $employee?->id,
+            isset($validated['supervisor_id']) ? (int) $validated['supervisor_id'] : null,
+        );
+
+        // Nilai null dipertahankan agar atasan/cabang/tanggal kontrak
+        // bisa dikosongkan lagi; bawaan hanya untuk kolom berdefault.
         return array_merge([
             'employment_type' => 'PKWTT',
             'tax_status' => 'TK/0',
             'position_allowance' => 0,
             'transport_allowance' => 0,
             'meal_allowance' => 0,
-        ], array_filter($validated, fn ($value) => $value !== null));
+            'annual_leave_quota' => 12,
+        ], array_filter($validated, fn ($value) => $value !== null), [
+            'supervisor_id' => $validated['supervisor_id'] ?? null,
+            'branch' => $validated['branch'] ?? null,
+            'contract_end_date' => $validated['contract_end_date'] ?? null,
+            'probation_end_date' => $validated['probation_end_date'] ?? null,
+            'resign_date' => $validated['resign_date'] ?? null,
+        ]);
     }
 }

@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Employee;
 use App\Models\LeaveRequest;
+use App\Services\ApprovalService;
 use App\Services\LeaveService;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -12,33 +14,43 @@ use Illuminate\Validation\Rule;
 
 class LeaveRequestController extends Controller
 {
+    use CurrentEmployee;
+
     /** Lampiran cuti disimpan privat, hanya diunduh lewat controller ini. */
     private const ATTACHMENT_DISK = 'private';
 
     private const ATTACHMENT_FOLDER = 'leave-attachments';
 
-    public function __construct(private LeaveService $leaveService) {}
+    public function __construct(
+        private LeaveService $leaveService,
+        private ApprovalService $approvals,
+    ) {}
 
     public function index(Request $request)
     {
         $year = (int) $request->input('year', now()->year);
         $currentEmployee = Employee::find($this->employeeId());
 
-        $leaveRequests = LeaveRequest::with(['employee', 'approver'])
-            ->when(! $this->isHr(), fn ($query) => $query->where('employee_id', $this->employeeId()))
+        // Lingkup data: HR semua, Manager tim + diri, selain itu diri.
+        $visibleIds = $this->visibleEmployeeIds('leave.view_team');
+        $leaveRequests = LeaveRequest::with([
+            'employee.supervisor', 'approver', 'supervisorApprover', 'hrApprover',
+        ])
+            ->when($visibleIds !== null,
+                fn ($query) => $query->whereIn('employee_id', $visibleIds))
             ->orderByDesc('start_date')
             ->get();
 
-        // HR melihat saldo cuti tahunan semua karyawan aktif.
-        $balances = $this->isHr()
-            ? Employee::whereRaw('LOWER(status) = ?', ['active'])
-                ->orderBy('fullname')
-                ->get()
-                ->map(fn (Employee $employee) => [
-                    'employee' => $employee,
-                    'balance' => $this->leaveService->balance($employee, $year),
-                ])
-            : collect();
+        // Saldo cuti tahunan karyawan dalam lingkup yang sama.
+        $balances = Employee::working()
+            ->when($visibleIds !== null,
+                fn ($query) => $query->whereIn('id', $visibleIds))
+            ->orderBy('fullname')
+            ->get()
+            ->map(fn (Employee $employee) => [
+                'employee' => $employee,
+                'balance' => $this->leaveService->balance($employee, $year),
+            ]);
 
         return view('leave-requests.index', [
             'leaveRequests' => $leaveRequests,
@@ -48,6 +60,14 @@ class LeaveRequestController extends Controller
             'balances' => $balances,
             'year' => $year,
             'isHr' => $this->isHr(),
+            'showEmployeeColumn' => $this->isHr()
+                || $this->hasPermission('leave.view_team'),
+            'showBalances' => $this->isHr()
+                || $this->hasPermission('leave.view_team'),
+            'canDecideIds' => $leaveRequests
+                ->filter(fn (LeaveRequest $leave) => $this->approvals
+                    ->canDecide($leave, $this->currentEmployee()))
+                ->pluck('id')->all(),
             'currentEmployeeId' => $this->employeeId(),
         ]);
     }
@@ -89,7 +109,7 @@ class LeaveRequestController extends Controller
             'reason' => $validated['reason'],
             'attachment_path' => $attachment['path'] ?? null,
             'attachment_original_name' => $attachment['original_name'] ?? null,
-            'status' => LeaveRequest::STATUS_PENDING,
+            'status' => $this->approvals->initialStatus($employee),
             'total_days' => $this->leaveService->totalDays(
                 $validated['start_date'],
                 $validated['end_date'],
@@ -97,14 +117,14 @@ class LeaveRequestController extends Controller
         ]);
 
         return redirect()->route('leave-requests.index')
-            ->with('success', 'Pengajuan cuti dibuat dan menunggu persetujuan HR.');
+            ->with('success', 'Pengajuan cuti dibuat dan menunggu persetujuan.');
     }
 
     public function edit(LeaveRequest $leaveRequest)
     {
         $this->authorizeOwnerOrHr($leaveRequest);
 
-        if ($leaveRequest->status !== LeaveRequest::STATUS_PENDING) {
+        if (! $leaveRequest->isPending()) {
             return redirect()->route('leave-requests.index')
                 ->with('error', 'Hanya pengajuan cuti yang menunggu persetujuan yang bisa diubah.');
         }
@@ -121,7 +141,7 @@ class LeaveRequestController extends Controller
     {
         $this->authorizeOwnerOrHr($leaveRequest);
 
-        if ($leaveRequest->status !== LeaveRequest::STATUS_PENDING) {
+        if (! $leaveRequest->isPending()) {
             return redirect()->route('leave-requests.index')
                 ->with('error', 'Hanya pengajuan cuti yang menunggu persetujuan yang bisa diubah.');
         }
@@ -167,42 +187,66 @@ class LeaveRequestController extends Controller
             ->with('success', 'Pengajuan cuti diperbarui.');
     }
 
-    /** Setujui cuti (HR saja, dijaga middleware route); saldo diperiksa ulang. */
-    public function confirm(int $id)
+    /**
+     * Setujui satu tahap: atasan langsung pada tahap atasan, HR pada
+     * tahap final. Otorisasi tahap diperiksa ApprovalService.
+     */
+    public function confirm(Request $request, int $id)
     {
-        $leaveRequest = LeaveRequest::with('employee')->findOrFail($id);
+        $leaveRequest = LeaveRequest::with('employee.supervisor')->findOrFail($id);
 
-        if ($leaveRequest->status !== LeaveRequest::STATUS_PENDING) {
+        if (! $leaveRequest->isPending()) {
             return back()->with('error', 'Hanya pengajuan cuti yang menunggu persetujuan yang bisa disetujui.');
         }
 
-        $this->leaveService->approve(
-            $leaveRequest,
-            Employee::findOrFail($this->employeeId()),
-        );
+        if ($this->isHr() && $this->employeeId() === $leaveRequest->employee_id) {
+            return back()->with('error', 'Anda tidak bisa memutuskan pengajuan cuti Anda sendiri.');
+        }
 
-        return redirect()->route('leave-requests.index')->with('success', 'Pengajuan cuti disetujui.');
+        abort_unless(
+            $this->approvals->canDecide($leaveRequest, $this->currentEmployee()), 403);
+
+        $status = $this->approvals->approve($leaveRequest, $this->currentEmployee());
+
+        return $this->redirectAfterDecision($request)
+            ->with('success', $status === LeaveRequest::STATUS_APPROVED
+                ? 'Pengajuan cuti disetujui (final).'
+                : 'Pengajuan cuti disetujui atasan dan diteruskan ke HR.');
     }
 
-    /** Tolak cuti (HR saja); alasan penolakan wajib diisi. */
+    /** Tolak pada tahap saat ini; alasan penolakan wajib diisi. */
     public function reject(Request $request, int $id)
     {
-        $leaveRequest = LeaveRequest::findOrFail($id);
+        $leaveRequest = LeaveRequest::with('employee.supervisor')->findOrFail($id);
 
-        if ($leaveRequest->status !== LeaveRequest::STATUS_PENDING) {
+        if (! $leaveRequest->isPending()) {
             return back()->with('error', 'Hanya pengajuan cuti yang menunggu persetujuan yang bisa ditolak.');
         }
+
+        if ($this->isHr() && $this->employeeId() === $leaveRequest->employee_id) {
+            return back()->with('error', 'Anda tidak bisa memutuskan pengajuan cuti Anda sendiri.');
+        }
+
+        abort_unless(
+            $this->approvals->canDecide($leaveRequest, $this->currentEmployee()), 403);
 
         $validated = $request->validate([
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $leaveRequest->update([
-            'status' => LeaveRequest::STATUS_REJECTED,
-            'rejection_reason' => $validated['rejection_reason'],
-        ]);
+        $this->approvals->reject(
+            $leaveRequest, $this->currentEmployee(), $validated['rejection_reason']);
 
-        return redirect()->route('leave-requests.index')->with('success', 'Pengajuan cuti ditolak.');
+        return $this->redirectAfterDecision($request)
+            ->with('success', 'Pengajuan cuti ditolak.');
+    }
+
+    /** Dari kotak Persetujuan kembali ke sana, selain itu ke daftar cuti. */
+    private function redirectAfterDecision(Request $request)
+    {
+        return $request->input('redirect_to') === 'approvals'
+            ? redirect()->route('approvals.index')
+            : redirect()->route('leave-requests.index');
     }
 
     /** Batalkan pengajuan pending oleh pemiliknya. */
@@ -210,7 +254,7 @@ class LeaveRequestController extends Controller
     {
         abort_unless($this->employeeId() === $leaveRequest->employee_id, 403);
 
-        if ($leaveRequest->status !== LeaveRequest::STATUS_PENDING) {
+        if (! $leaveRequest->isPending()) {
             return back()->with('error', 'Hanya pengajuan cuti yang menunggu persetujuan yang bisa dibatalkan.');
         }
 
@@ -219,10 +263,19 @@ class LeaveRequestController extends Controller
         return redirect()->route('leave-requests.index')->with('success', 'Pengajuan cuti dibatalkan.');
     }
 
-    /** Unduh lampiran cuti dari disk privat; hanya pemilik atau HR. */
+    /**
+     * Unduh lampiran cuti dari disk privat: pemilik, HR, atau atasan
+     * langsung yang harus memutuskan pengajuan ini.
+     */
     public function downloadAttachment(LeaveRequest $leaveRequest)
     {
-        $this->authorizeOwnerOrHr($leaveRequest);
+        $leaveRequest->loadMissing('employee');
+        abort_unless(
+            $this->isHr()
+                || $this->employeeId() === $leaveRequest->employee_id
+                || $this->employeeId() === $leaveRequest->employee?->supervisor_id,
+            403
+        );
 
         abort_unless(
             $leaveRequest->attachment_path
@@ -241,7 +294,7 @@ class LeaveRequestController extends Controller
         $this->authorizeOwnerOrHr($leaveRequest);
 
         if (! in_array($leaveRequest->status, [
-            LeaveRequest::STATUS_PENDING,
+            ...LeaveRequest::PENDING_STATUSES,
             LeaveRequest::STATUS_CANCELLED,
             LeaveRequest::STATUS_REJECTED,
         ], true)) {
@@ -303,17 +356,5 @@ class LeaveRequestController extends Controller
             $this->isHr() || $this->employeeId() === $leaveRequest->employee_id,
             403
         );
-    }
-
-    private function employeeId(): ?int
-    {
-        $id = session('employee_id');
-
-        return $id === null ? null : (int) $id;
-    }
-
-    private function isHr(): bool
-    {
-        return session('role') === 'HR';
     }
 }

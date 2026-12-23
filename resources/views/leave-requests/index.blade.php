@@ -13,7 +13,7 @@
                 <div class="col-12 col-md-6 order-md-1 order-last">
                     <h3>Cuti</h3>
                     <p class="text-subtitle text-muted">
-                        {{ $isHr ? 'Pengajuan cuti semua karyawan' : 'Pengajuan cuti Anda' }}
+                        {{ $isHr ? 'Pengajuan cuti semua karyawan' : ($showEmployeeColumn ? 'Pengajuan cuti tim Anda' : 'Pengajuan cuti Anda') }}
                     </p>
                 </div>
                 <div class="col-12 col-md-6 order-md-2 order-first">
@@ -64,7 +64,7 @@
                 </div>
             @endif
 
-            @if ($isHr)
+            @if ($showBalances)
                 <div class="card">
                     <div class="card-header">
                         <h5 class="card-title">Saldo Cuti Tahunan Karyawan Aktif ({{ $year }})</h5>
@@ -106,7 +106,8 @@
                 <div class="card-body">
                     @php
                         $badgeClasses = [
-                            'pending' => 'bg-warning',
+                            'pending_supervisor' => 'bg-warning',
+                            'pending_hr' => 'bg-info',
                             'approved' => 'bg-success',
                             'rejected' => 'bg-danger',
                             'cancelled' => 'bg-secondary',
@@ -117,7 +118,7 @@
                         <table class="table table-striped">
                             <thead>
                                 <tr>
-                                    @if ($isHr)
+                                    @if ($showEmployeeColumn)
                                         <th>Karyawan</th>
                                     @endif
                                     <th>Jenis</th>
@@ -132,7 +133,7 @@
                             <tbody>
                                 @forelse ($leaveRequests as $leaveRequest)
                                     <tr>
-                                        @if ($isHr)
+                                        @if ($showEmployeeColumn)
                                             <td>{{ $leaveRequest->employee?->fullname }}</td>
                                         @endif
                                         <td>{{ $leaveRequest->typeLabel() }}</td>
@@ -145,7 +146,8 @@
                                             {{ $leaveRequest->reason ?: '-' }}
                                             @if ($leaveRequest->status === 'rejected' && $leaveRequest->rejection_reason)
                                                 <div class="text-danger small">
-                                                    Ditolak: {{ $leaveRequest->rejection_reason }}
+                                                    Ditolak pada tahap {{ $leaveRequest->rejected_stage === 'supervisor' ? 'atasan' : 'HR' }}:
+                                                    {{ $leaveRequest->rejection_reason }}
                                                 </div>
                                             @endif
                                         </td>
@@ -162,15 +164,20 @@
                                             <span class="badge {{ $badgeClasses[$leaveRequest->status] ?? 'bg-secondary' }}">
                                                 {{ $leaveRequest->statusLabel() }}
                                             </span>
-                                            @if ($leaveRequest->approver)
+                                            @if ($leaveRequest->supervisorApprover)
                                                 <div class="small text-muted">
-                                                    oleh {{ $leaveRequest->approver->fullname }}
+                                                    Atasan: {{ $leaveRequest->supervisorApprover->fullname }}
+                                                </div>
+                                            @endif
+                                            @if ($leaveRequest->hrApprover)
+                                                <div class="small text-muted">
+                                                    HR: {{ $leaveRequest->hrApprover->fullname }}
                                                 </div>
                                             @endif
                                         </td>
                                         <td>
-                                            @if ($leaveRequest->status === 'pending')
-                                                @if ($isHr)
+                                            @if ($leaveRequest->isPending())
+                                                @if (in_array($leaveRequest->id, $canDecideIds, true))
                                                     <form action="{{ route('leave-requests.confirm', $leaveRequest->id) }}"
                                                         method="POST" style="display: inline">
                                                         @csrf
@@ -189,8 +196,10 @@
                                                         </button>
                                                     </form>
                                                 @endif
-                                                <a href="{{ route('leave-requests.edit', $leaveRequest) }}"
-                                                    class="btn btn-warning btn-sm">Ubah</a>
+                                                @if ($isHr || $leaveRequest->employee_id === $currentEmployeeId)
+                                                    <a href="{{ route('leave-requests.edit', $leaveRequest) }}"
+                                                        class="btn btn-warning btn-sm">Ubah</a>
+                                                @endif
                                                 @if ($leaveRequest->employee_id === $currentEmployeeId)
                                                     <form action="{{ route('leave-requests.cancel', $leaveRequest) }}"
                                                         method="POST" style="display: inline"
@@ -202,7 +211,8 @@
                                                     </form>
                                                 @endif
                                             @endif
-                                            @if (in_array($leaveRequest->status, ['pending', 'cancelled', 'rejected'], true))
+                                            @if (($isHr || $leaveRequest->employee_id === $currentEmployeeId)
+                                                && in_array($leaveRequest->status, [...\App\Models\LeaveRequest::PENDING_STATUSES, 'cancelled', 'rejected'], true))
                                                 <form action="{{ route('leave-requests.destroy', $leaveRequest) }}"
                                                     method="POST" style="display: inline"
                                                     onsubmit="return confirm('Hapus pengajuan cuti ini?')">
@@ -215,7 +225,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="{{ $isHr ? 8 : 7 }}" class="text-center">
+                                        <td colspan="{{ $showEmployeeColumn ? 8 : 7 }}" class="text-center">
                                             Belum ada pengajuan cuti.
                                         </td>
                                     </tr>

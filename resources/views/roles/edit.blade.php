@@ -52,6 +52,8 @@
                             @enderror
                         </div>
 
+                        @include('roles._permissions')
+
                         <button type="submit" class="btn btn-primary">Update role</button>
                         <a href="{{ Route('roles.index') }}" class="btn btn-secondary">Cancel</a>
                     </form> 

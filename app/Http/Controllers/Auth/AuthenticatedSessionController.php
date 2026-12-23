@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
+use App\Services\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -11,6 +12,8 @@ use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
 {
+    public function __construct(private AuditLogger $audit) {}
+
     /**
      * Display the login view.
      */
@@ -28,6 +31,11 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
+        $user = Auth::user();
+        $this->audit->log('login', $user,
+            "Pengguna {$user->email} login",
+            null, null, $user->employee, $user);
+
         return redirect()->intended(route('dashboard', absolute: false));
     }
 
@@ -36,6 +44,13 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        $user = Auth::user();
+        if ($user !== null) {
+            $this->audit->log('logout', $user,
+                "Pengguna {$user->email} logout",
+                null, null, $user->employee, $user);
+        }
+
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

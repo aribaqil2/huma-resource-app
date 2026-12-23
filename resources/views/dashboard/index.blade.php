@@ -11,6 +11,38 @@
         <h3>Dashboard</h3>
     </div>
     <div class="page-content">
+        @if (($contractWarnings ?? collect())->isNotEmpty())
+            <div class="alert alert-warning">
+                <strong>Peringatan kontrak berakhir &le; 30 hari:</strong>
+                <ul class="mb-0">
+                    @foreach ($contractWarnings as $warningEmployee)
+                        <li>
+                            {{ $warningEmployee->fullname }} —
+                            kontrak berakhir {{ $warningEmployee->contract_end_date->format('d-m-Y') }}
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+        @if (($probationWarnings ?? collect())->isNotEmpty())
+            <div class="alert alert-info">
+                <strong>Masa percobaan berakhir &le; 14 hari:</strong>
+                <ul class="mb-0">
+                    @foreach ($probationWarnings as $warningEmployee)
+                        <li>
+                            {{ $warningEmployee->fullname }} —
+                            masa percobaan berakhir {{ $warningEmployee->probation_end_date->format('d-m-Y') }}
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+        @if (($pendingApprovals ?? 0) > 0)
+            <div class="alert alert-primary">
+                Ada {{ $pendingApprovals }} pengajuan menunggu keputusan Anda di
+                <a href="{{ route('approvals.index') }}">kotak Persetujuan</a>.
+            </div>
+        @endif
         <div class="row">
             <div class="col-6 col-lg-3 col-md-6">
                 <div class="card">

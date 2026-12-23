@@ -41,6 +41,7 @@
                             <tr>
                                 <th>Title</th>
                                 <th>Description</th>
+                                <th>Izin</th>
                                 <th>Option</th>
                             </tr>
                         </thead>
@@ -49,6 +50,13 @@
                                 <tr>
                                     <td>{{ $role->title }}</td>
                                     <td>{{ $role->description }}</td>
+                                    <td>
+                                        @if (in_array('*', $role->effectivePermissions(), true))
+                                            Semua izin
+                                        @else
+                                            {{ count($role->effectivePermissions()) }} izin
+                                        @endif
+                                    </td>
                                     
                                     <td>
                                         <a href="{{ route('roles.edit', $role->id) }}" class="btn btn-warning btn-sm">Edit</a>

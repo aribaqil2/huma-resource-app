@@ -142,6 +142,8 @@ class LeaveService
             'status' => LeaveRequest::STATUS_APPROVED,
             'approved_by' => $approver->id,
             'approved_at' => now(),
+            'hr_approved_by' => $approver->id,
+            'hr_approved_at' => now(),
             'rejection_reason' => null,
             'total_days' => $this->totalDays($leaveRequest->start_date, $leaveRequest->end_date),
         ]);

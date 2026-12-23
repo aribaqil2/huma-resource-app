@@ -41,6 +41,7 @@
                             <tr>
                                 <th>Name</th>
                                 <th>Description</th>
+                                <th>Kepala Departemen</th>
                                 <th>Status</th>
                                 <th>Option</th>
                             </tr>
@@ -50,6 +51,7 @@
                                 <tr>
                                     <td>{{ $department->name }}</td>
                                     <td>{{ $department->description }}</td>
+                                    <td>{{ $department->head?->fullname ?? '-' }}</td>
                                     <td>
                                         @if($department->status == 'inactive')
                                             <span class="text-warning">Inactive</span>

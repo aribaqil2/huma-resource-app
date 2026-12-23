@@ -2,14 +2,20 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\CompanySetting;
 use App\Models\PayrollPeriod;
+use App\Services\AuditLogger;
 use App\Services\PayrollPeriodService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class PayrollPeriodController extends Controller
 {
+    use CurrentEmployee;
+
+    public function __construct(private AuditLogger $audit) {}
+
     public function index()
     {
         $periods = PayrollPeriod::withCount('payrolls')
@@ -42,6 +48,10 @@ class PayrollPeriodController extends Controller
 
         $period = PayrollPeriod::create($validated + ['status' => PayrollPeriod::STATUS_DRAFT]);
 
+        $this->audit->log('created', $period,
+            "Periode payroll {$period->label()} dibuat",
+            null, $period->getAttributes(), $this->currentEmployee());
+
         return redirect()->route('payroll-periods.show', $period)
             ->with('success', 'Periode payroll dibuat. Klik Generate untuk menghitung gaji.');
     }
@@ -61,6 +71,11 @@ class PayrollPeriodController extends Controller
 
         $count = $service->generate($payrollPeriod);
 
+        $this->audit->log('payroll_generated', $payrollPeriod,
+            "Payroll periode {$payrollPeriod->label()} dihitung untuk {$count} karyawan",
+            null, ['employees' => $count, 'status' => $payrollPeriod->fresh()->status],
+            $this->currentEmployee());
+
         return back()->with('success', "Payroll dihitung untuk {$count} karyawan aktif.");
     }
 
@@ -72,6 +87,12 @@ class PayrollPeriodController extends Controller
 
         $payrollPeriod->update(['status' => PayrollPeriod::STATUS_APPROVED]);
         $payrollPeriod->payrolls()->update(['status' => PayrollPeriod::STATUS_APPROVED]);
+
+        $this->audit->log('payroll_approved', $payrollPeriod,
+            "Periode payroll {$payrollPeriod->label()} disetujui dan terkunci",
+            ['status' => PayrollPeriod::STATUS_CALCULATED],
+            ['status' => PayrollPeriod::STATUS_APPROVED],
+            $this->currentEmployee());
 
         return back()->with('success', 'Periode payroll disetujui dan terkunci.');
     }
@@ -85,7 +106,12 @@ class PayrollPeriodController extends Controller
         $payrollPeriod->update(['status' => PayrollPeriod::STATUS_PAID]);
         $payrollPeriod->payrolls()->update(['status' => PayrollPeriod::STATUS_PAID]);
 
+        $this->audit->log('payroll_paid', $payrollPeriod,
+            "Periode payroll {$payrollPeriod->label()} ditandai sudah dibayar",
+            ['status' => PayrollPeriod::STATUS_APPROVED],
+            ['status' => PayrollPeriod::STATUS_PAID],
+            $this->currentEmployee());
+
         return back()->with('success', 'Periode payroll ditandai sudah dibayar.');
     }
-
 }

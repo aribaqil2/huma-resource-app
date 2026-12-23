@@ -2,8 +2,10 @@
 
 Aplikasi HR berbasis Laravel 12 untuk PT. CEREAKTIVE: karyawan, departemen,
 role, tugas dengan submission & review, presensi check in/out, hari libur,
-pengajuan cuti, dan payroll korporat Indonesia (BPJS Kesehatan,
-JHT/JP/JKK/JKM, PPh 21 TER) dengan slip gaji berkop perusahaan.
+pengajuan cuti, payroll korporat Indonesia (BPJS Kesehatan,
+JHT/JP/JKK/JKM, PPh 21 TER) dengan slip gaji berkop perusahaan, struktur
+organisasi, approval berjenjang atasan -> HR, audit log, dokumen &
+riwayat karyawan, dan impor karyawan CSV.
 
 ## Syarat
 
@@ -77,6 +79,53 @@ Pastikan `.env` berisi `DB_CONNECTION=sqlite`.
 ```bash
 php artisan test
 ```
+
+## Struktur, Izin, dan Approval (Fase 3)
+
+- Setiap karyawan dapat memiliki atasan langsung (`supervisor_id`) dan
+  cabang; departemen dapat memiliki kepala departemen. Atasan/kepala
+  harus karyawan yang masih bekerja (aktif/masa percobaan), atasan tidak
+  boleh diri sendiri atau membentuk lingkaran. Menu **Struktur
+  Organisasi** menampilkan pohon pelaporan (nama/jabatan/departemen/
+  cabang) untuk semua karyawan login.
+- Izin per role diatur HR di menu **Roles** (matriks izin tersimpan di
+  `roles.permissions`); nilai bawaan ada di `config/permissions.php`
+  dan diisi seeder bila belum diatur. HR selalu semua izin. Manager
+  secara bawaan melihat timnya (bawahan langsung + tidak langsung)
+  untuk karyawan/presensi/cuti/lembur/tugas, tetapi tidak melihat
+  payroll/gaji orang lain. Developer/Data Entry hanya data sendiri.
+- Cuti & lembur disetujui berjenjang: atasan langsung dulu
+  (`pending_supervisor`), lalu HR final (`pending_hr` -> `approved`).
+  Tanpa atasan langsung, pengajuan langsung ke HR. Tidak ada
+  self-approval di tahap mana pun. Menu **Persetujuan** adalah kotak
+  masuk keputusan atasan/HR. Saldo cuti hanya berkurang dan lembur
+  hanya masuk payroll pada persetujuan final.
+- **Audit Log** (HR) mencatat CRUD karyawan/departemen/role, profil
+  perusahaan, payroll generate/adjust/approve/paid, persetujuan
+  cuti/lembur, review tugas, dokumen, impor, dan login/logout.
+  Password/token dibuang dan nomor rekening/BPJS disamarkan di log.
+- Detail karyawan (HR/pemilik) menampilkan riwayat perubahan
+  jabatan/gaji/departemen/atasan dan dokumen pribadi privat
+  (KTP/KK/ijazah/kontrak, PDF/JPG/PNG maks. 5 MB). Nomor identitas
+  tidak disimpan sebagai kolom.
+- HR dapat mengimpor karyawan dari CSV di menu Employees -> Impor CSV
+  (template tersedia untuk diunduh); laporan berhasil/gagal tampil
+  per baris dan email tidak digandakan.
+- Dashboard HR memberi peringatan kontrak berakhir <= 30 hari dan
+  masa percobaan berakhir <= 14 hari. Status karyawan:
+  `active`, `probation`, `resigned`, `terminated` (status lama
+  `inactive` dinormalisasi menjadi `resigned` saat migrasi).
+
+Setelah merge Fase 3, jalankan di mesin lokal:
+
+```bash
+git pull
+php artisan migrate
+php artisan db:seed
+```
+
+`db:seed` bersifat idempotent dan hanya mengisi izin bawaan role yang
+belum diatur HR.
 
 ## Catatan
 

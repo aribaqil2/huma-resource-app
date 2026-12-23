@@ -27,6 +27,10 @@ class CheckRole
 
         $request->session()->put('role', $employee->role->title);
         $request->session()->put('employee_id', $employee->id);
+        // Izin efektif disegarkan tiap request agar perubahan matriks
+        // izin oleh HR langsung berlaku; gerbang role tetap kasar,
+        // lingkup data diperiksa controller lewat izin ini.
+        $request->session()->put('permissions', $employee->permissions());
 
         if (! in_array($employee->role->title, $roles, true)) {
             abort(403, 'Unauthorized action.');

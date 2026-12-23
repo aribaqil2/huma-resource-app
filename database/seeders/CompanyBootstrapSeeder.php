@@ -40,6 +40,16 @@ class CompanyBootstrapSeeder extends Seeder
             ]),
         ]);
 
+        // Izin bawaan per role (Fase 3). Hanya diisi bila masih null,
+        // agar matriks izin yang sudah diubah HR tidak tertimpa seed ulang.
+        foreach ($roles as $title => $role) {
+            if ($role->permissions === null && $title !== 'HR') {
+                $role->update([
+                    'permissions' => config("permissions.defaults.{$title}", []),
+                ]);
+            }
+        }
+
         $hrAdmin = $this->firstOrCreateRestoring(Employee::class, ['email' => 'hr@cereaktive.test'], [
             'fullname' => 'HR Admin',
             'employee_number' => 'EMP-0001',

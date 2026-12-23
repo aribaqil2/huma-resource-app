@@ -68,6 +68,23 @@
                             @enderror
                         </div>
 
+                        <div class="mb-3">
+                            <label for="head_employee_id" class="form-label">Kepala Departemen</label>
+                            <select class="form-select @error('head_employee_id') is-invalid @enderror"
+                                id="head_employee_id" name="head_employee_id">
+                                <option value="">Tanpa Kepala Departemen</option>
+                                @foreach ($employees as $employee)
+                                    <option value="{{ $employee->id }}"
+                                        {{ (string) old('head_employee_id', $department->head_employee_id ?? '') === (string) $employee->id ? 'selected' : '' }}>
+                                        {{ $employee->fullname }}{{ $employee->position ? ' — '.$employee->position : '' }}
+                                    </option>
+                                @endforeach
+                            </select>
+                            @error('head_employee_id')
+                                <div class="invalid-feedback">{{ $message }}</div>
+                            @enderror
+                        </div>
+
                         <button type="submit" class="btn btn-primary">Create department</button>
                         <a href="{{ Route('departments.index') }}" class="btn btn-secondary">Cancel</a>
                     </form> 
