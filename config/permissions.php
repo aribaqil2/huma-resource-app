@@ -59,6 +59,10 @@ return [
         'reimbursement.manage' => 'Persetujuan akhir reimbursement (HR)',
         'reimbursement.view_self' => 'Mengajukan & melihat reimbursement sendiri',
         'notifications.view' => 'Melihat notifikasi sendiri',
+        'recruitment.manage' => 'Mengelola lowongan & pipeline kandidat (HR)',
+        'recruitment.view' => 'Melihat kandidat lowongan departemen sendiri',
+        'onboarding.manage' => 'Mengelola template onboarding/offboarding (HR)',
+        'onboarding.view' => 'Melihat checklist onboarding/offboarding',
     ],
 
     // Izin bawaan per judul role bila roles.permissions masih null.
@@ -85,6 +89,8 @@ return [
             'assets.view_self',
             'reimbursement.view_self',
             'notifications.view',
+            'recruitment.view',
+            'onboarding.view',
         ],
         'Developer' => [
             'organization.view',
@@ -101,6 +107,7 @@ return [
             'assets.view_self',
             'reimbursement.view_self',
             'notifications.view',
+            'onboarding.view',
         ],
         'Data Entry' => [
             'organization.view',
@@ -117,6 +124,7 @@ return [
             'assets.view_self',
             'reimbursement.view_self',
             'notifications.view',
+            'onboarding.view',
         ],
     ],
 ];

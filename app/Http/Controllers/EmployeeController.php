@@ -6,8 +6,10 @@ use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Role;
+use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\EmployeeHistoryRecorder;
+use App\Services\OnboardingService;
 use App\Services\OrganizationService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -27,6 +29,7 @@ class EmployeeController extends Controller
         private OrganizationService $organization,
         private EmployeeHistoryRecorder $historyRecorder,
         private AuditLogger $audit,
+        private OnboardingService $onboarding,
     ) {}
 
     public function index()
@@ -69,6 +72,12 @@ class EmployeeController extends Controller
             "Karyawan {$employee->fullname} dibuat",
             null, $employee->getAttributes(), $this->currentEmployee());
 
+        // Karyawan baru manual langsung mendapat checklist onboarding
+        // (Fase 6B), sama seperti hasil konversi kandidat.
+        if ($employee->isWorking()) {
+            $this->onboarding->startOnboarding($employee, $this->currentEmployee());
+        }
+
         return redirect()->route('employees.index')->with('success', 'Employee created successfully.');
     }
 
@@ -92,6 +101,8 @@ class EmployeeController extends Controller
                 ? $employee->documents()->with('uploader')->get()
                 : collect(),
             'canManageDocuments' => $isOwnerOrHr,
+            'employeeUser' => User::query()
+                ->where('employee_id', $employee->id)->first(),
         ]);
     }
 
@@ -116,6 +127,7 @@ class EmployeeController extends Controller
 
         $employee = Employee::findOrFail($id);
         $oldAttributes = $employee->getAttributes();
+        $oldStatus = $employee->status;
 
         $employee->update($this->validatedData($request, $employee));
 
@@ -123,6 +135,18 @@ class EmployeeController extends Controller
             $employee, $oldAttributes, $this->currentEmployee());
         $this->audit->logModelChange('updated', $employee, $oldAttributes,
             "Data karyawan {$employee->fullname} diubah", $this->currentEmployee());
+
+        // Fase 6B: masuk status resign/terminated memulai offboarding
+        // (checklist + akun login dinonaktifkan); kembali bekerja
+        // mengaktifkan akun lagi.
+        if ($oldStatus !== $employee->status) {
+            if (in_array($employee->status,
+                [Employee::STATUS_RESIGNED, Employee::STATUS_TERMINATED], true)) {
+                $this->onboarding->startOffboarding($employee, $this->currentEmployee());
+            } elseif ($employee->isWorking()) {
+                $this->onboarding->reactivateUser($employee, $this->currentEmployee());
+            }
+        }
 
         return redirect()->route('employees.index')->with('success', 'Employee updated successfully.');
     }

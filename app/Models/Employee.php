@@ -295,6 +295,16 @@ class Employee extends Model
         return $this->hasMany(EmployeePriorTaxData::class);
     }
 
+    public function onboardingChecklists()
+    {
+        return $this->hasMany(OnboardingChecklist::class)->latest('id');
+    }
+
+    public function assetAssignments()
+    {
+        return $this->hasMany(AssetAssignment::class)->latest('id');
+    }
+
     /** Total tunjangan tetap per bulan. */
     public function fixedAllowanceTotal(): float
     {

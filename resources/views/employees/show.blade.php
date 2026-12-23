@@ -110,6 +110,29 @@
                         </div>
                     @endif
 
+                    @if ($isHr && ($employeeUser ?? null))
+                        <div class="mb-3">
+                            <label><b>Keamanan Akun (2FA)</b></label>
+                            <p>
+                                @if ($employeeUser->hasTwoFactorEnabled())
+                                    <span class="badge bg-success">2FA aktif</span>
+                                @else
+                                    <span class="badge bg-secondary">2FA belum aktif</span>
+                                @endif
+                            </p>
+                            @if ($employeeUser->two_factor_secret)
+                                <form action="{{ route('employees.reset-two-factor', $employee) }}"
+                                    method="POST"
+                                    onsubmit="return confirm('Reset 2FA karyawan ini? Karyawan harus mengaktifkannya kembali.')">
+                                    @csrf
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">
+                                        Reset 2FA Karyawan
+                                    </button>
+                                </form>
+                            @endif
+                        </div>
+                    @endif
+
                     <a href="{{ route('employees.index') }}" class="btn btn-secondary">Back To List</a>
                     @if ($isHr)
                         <a href="{{ route('employees.edit', $employee->id) }}" class="btn btn-warning">Edit</a>

@@ -39,6 +39,7 @@ class CompanySettingController extends Controller
             'late_tolerance_minutes' => 'required|integer|min:0|max:120',
             'work_days_per_week' => 'required|integer|in:5,6',
             'allow_single_hr_maker_checker_bypass' => 'nullable|boolean',
+            'require_two_factor_for_hr' => 'nullable|boolean',
         ]);
 
         $company = CompanySetting::current();
@@ -55,6 +56,8 @@ class CompanySettingController extends Controller
         // audit lewat logModelChange di bawah.
         $validated['allow_single_hr_maker_checker_bypass'] =
             $request->boolean('allow_single_hr_maker_checker_bypass');
+        $validated['require_two_factor_for_hr'] =
+            $request->boolean('require_two_factor_for_hr');
         $validated['jkk_rate'] = $validated['jkk_rate_percent'] / 100;
         unset($validated['logo'], $validated['jkk_rate_percent']);
 
