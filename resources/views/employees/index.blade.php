@@ -35,7 +35,8 @@
                 <div class="card-body">
                     @if ($isHr)
                         <div class="d-flex gap-2">
-                            <a href="{{ route('employees.import') }}" class="btn btn-secondary mb-3 ms-auto">Impor CSV</a>
+                            <a href="{{ route('exports.employees') }}" class="btn btn-outline-secondary mb-3 ms-auto">Ekspor CSV</a>
+                            <a href="{{ route('employees.import') }}" class="btn btn-secondary mb-3">Impor CSV</a>
                             <a href="{{ Route('employees.create') }}" class="btn btn-primary mb-3">New Employee</a>
                         </div>
                     @endif

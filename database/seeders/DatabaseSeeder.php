@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             CompanySettingSeeder::class,
             CompanyBootstrapSeeder::class,
+            OnboardingTemplateSeeder::class,
         ]);
     }
 }

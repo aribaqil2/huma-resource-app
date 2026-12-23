@@ -244,6 +244,30 @@
                                     <span>Notifikasi</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('recruitment*') ? 'active' : '' }}">
+                                <a href="{{ url('/recruitment/openings') }}" class='sidebar-link'>
+                                    <i class="bi bi-person-plus-fill"></i>
+                                    <span>Rekrutmen</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('onboarding*') ? 'active' : '' }}">
+                                <a href="{{ url('/onboarding') }}" class='sidebar-link'>
+                                    <i class="bi bi-list-check"></i>
+                                    <span>Onboarding</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('backups*') ? 'active' : '' }}">
+                                <a href="{{ route('backups.index') }}" class='sidebar-link'>
+                                    <i class="bi bi-database-down"></i>
+                                    <span>Backup Database</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('system-status*') ? 'active' : '' }}">
+                                <a href="{{ route('system-status.index') }}" class='sidebar-link'>
+                                    <i class="bi bi-heart-pulse-fill"></i>
+                                    <span>Status Sistem</span>
+                                </a>
+                            </li>
                         @endif
 
                         @if (in_array(session('role'), ['Manager', 'Data Entry', 'Developer']))
@@ -355,8 +379,28 @@
                                     <span>Notifikasi</span>
                                 </a>
                             </li>
+                            @if (in_array('recruitment.view', session('permissions', []), true))
+                                <li class="sidebar-item {{ request()->is('recruitment*') ? 'active' : '' }}">
+                                    <a href="{{ url('/recruitment/openings') }}" class='sidebar-link'>
+                                        <i class="bi bi-person-plus-fill"></i>
+                                        <span>Rekrutmen</span>
+                                    </a>
+                                </li>
+                            @endif
+                            <li class="sidebar-item {{ request()->is('onboarding*') ? 'active' : '' }}">
+                                <a href="{{ url('/onboarding') }}" class='sidebar-link'>
+                                    <i class="bi bi-list-check"></i>
+                                    <span>Onboarding</span>
+                                </a>
+                            </li>
                         @endif
 
+                        <li class="sidebar-item {{ request()->is('security*') ? 'active' : '' }}">
+                            <a href="{{ route('security.index') }}" class='sidebar-link'>
+                                <i class="bi bi-shield-lock-fill"></i>
+                                <span>Keamanan</span>
+                            </a>
+                        </li>
                         <li class="sidebar-item">
                             <form method="POST" action="{{ route('logout') }}">
                                 @csrf
@@ -389,6 +433,18 @@
                         @endif
                     </a>
                 </div>
+            @endauth
+            @auth
+                @php
+                    $recentFailedLogins = \App\Models\LoginHistory::recentFailedCount(auth()->user()->email);
+                @endphp
+                @if ($recentFailedLogins >= 5 && ! request()->is('security*'))
+                    <div class="alert alert-danger mx-3 mt-3">
+                        <strong>Peringatan keamanan:</strong> ada {{ $recentFailedLogins }}
+                        percobaan login gagal untuk akun Anda dalam 1 jam terakhir.
+                        Periksa <a href="{{ route('security.index') }}">halaman Keamanan</a>.
+                    </div>
+                @endif
             @endauth
             @yield('content')
 

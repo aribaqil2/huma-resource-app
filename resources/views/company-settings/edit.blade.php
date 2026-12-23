@@ -111,6 +111,19 @@
                                 pemakaian bypass tercatat di audit log.
                             </div>
                         </div>
+                        <div class="form-check mb-3">
+                            <input type="checkbox" class="form-check-input" id="require-two-factor-hr"
+                                name="require_two_factor_for_hr" value="1"
+                                {{ old('require_two_factor_for_hr', $company->require_two_factor_for_hr) ? 'checked' : '' }}>
+                            <label class="form-check-label" for="require-two-factor-hr">
+                                Wajibkan 2FA untuk HR
+                            </label>
+                            <div class="form-text">
+                                Bila aktif, HR yang belum mengaktifkan autentikasi dua faktor
+                                diarahkan ke halaman Keamanan untuk aktivasi sebelum bisa
+                                memakai menu lain (logout tetap bisa).
+                            </div>
+                        </div>
                         <button type="submit" class="btn btn-primary">Save Company Profile</button>
                     </form>
                 </div>

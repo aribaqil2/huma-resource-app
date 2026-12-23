@@ -22,6 +22,7 @@ class AuditLogger
     private const DROPPED_KEYS = [
         'password', 'password_confirmation', 'remember_token',
         'token', 'api_key', 'secret', 'current_password',
+        'two_factor_secret', 'two_factor_recovery_codes', 'recovery_code',
     ];
 
     /** Kunci yang nilainya disamarkan, hanya 4 karakter terakhir tampil. */

@@ -13,3 +13,7 @@ Artisan::command('inspire', function () {
 // berkali-kali (dedupe per hari). Server produksi perlu cron:
 // * * * * * cd /path/aplikasi && php artisan schedule:run >> /dev/null 2>&1
 Schedule::command('reminders:daily')->dailyAt('07:00');
+
+// Backup database harian (Fase 6C) ke storage/app/private/backups
+// dengan rotasi config('backup.retention') berkas.
+Schedule::command('backup:database')->dailyAt('02:00');

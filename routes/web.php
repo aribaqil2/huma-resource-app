@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\ApprovalController;
 use App\Http\Controllers\AssetController;
 use App\Http\Controllers\CompanyDocumentController;
@@ -12,12 +13,19 @@ use App\Http\Controllers\EmployeeLoanController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\CompanySettingController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\DataExportController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EmployeeDocumentController;
 use App\Http\Controllers\EmployeeImportController;
 use App\Http\Controllers\HolidayController;
+use App\Http\Controllers\JobApplicationController;
+use App\Http\Controllers\JobOpeningController;
 use App\Http\Controllers\LeaveRequestController;
+use App\Http\Controllers\OnboardingController;
+use App\Http\Controllers\OnboardingTemplateController;
+use App\Http\Controllers\PaklaringController;
+use App\Http\Controllers\PublicCareerController;
 use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\OvertimeRequestController;
 use App\Http\Controllers\PayrollController;
@@ -29,12 +37,32 @@ use App\Http\Controllers\ThrPaymentController;
 use App\Http\Controllers\PresenceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoleController;
+use App\Http\Controllers\HealthController;
+use App\Http\Controllers\SecurityController;
+use App\Http\Controllers\SystemStatusController;
 use App\Http\Controllers\TaskController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return redirect()->route('login');
 });
+
+// Pemeriksaan kesehatan publik (Fase 6D) untuk load balancer/
+// monitoring: hanya status aplikasi + database, tanpa data sensitif.
+Route::get('/health', HealthController::class)
+    ->name('health')->middleware('throttle:60,1');
+
+// Halaman karier publik tanpa login (Fase 6A): hanya lowongan
+// published; lamaran dibatasi rate limit + honeypot di controller.
+// Route terima-kasih didefinisikan sebelum karier/{opening}.
+Route::get('/karier', [PublicCareerController::class, 'index'])
+    ->name('careers.index');
+Route::get('/karier/terima-kasih', [PublicCareerController::class, 'thanks'])
+    ->name('careers.thanks');
+Route::get('/karier/{opening}', [PublicCareerController::class, 'show'])
+    ->name('careers.show');
+Route::post('/karier/{opening}/lamar', [PublicCareerController::class, 'storeApplication'])
+    ->name('careers.apply')->middleware('throttle:5,1');
 
 // Gerbang kasar per role; lingkup data (tim/diri) dan tahap approval
 // diperiksa controller/service lewat izin & relasi atasan (Fase 3).
@@ -289,9 +317,102 @@ Route::middleware('auth')->group(function () use ($allRoles, $hrOnly) {
         ->name('tasks.review')->middleware($allRoles);
     Route::get('/tasks/{task}/submissions/{submission}/download', [TaskController::class, 'downloadSubmission'])
         ->name('tasks.submissions.download')->middleware($allRoles);
+
+    // Fase 6A rekrutmen: HR mengelola lowongan/pipeline; Manager
+    // departemen terkait melihat kandidat + catatan (izin rinci di
+    // controller/service, gerbang role di sini kasar).
+    Route::resource('/recruitment/openings', JobOpeningController::class)
+        ->names('recruitment.openings')
+        ->parameters(['openings' => 'opening'])
+        ->middleware($allRoles);
+    Route::get('/recruitment/applications', [JobApplicationController::class, 'index'])
+        ->name('recruitment.applications.index')->middleware($allRoles);
+    Route::get('/recruitment/applications/{application}', [JobApplicationController::class, 'show'])
+        ->name('recruitment.applications.show')->middleware($allRoles);
+    Route::post('/recruitment/applications/{application}/stage', [JobApplicationController::class, 'updateStage'])
+        ->name('recruitment.applications.stage')->middleware($hrOnly);
+    Route::post('/recruitment/applications/{application}/notes', [JobApplicationController::class, 'storeNote'])
+        ->name('recruitment.applications.notes')->middleware($allRoles);
+    Route::post('/recruitment/applications/{application}/interviews', [JobApplicationController::class, 'storeInterview'])
+        ->name('recruitment.applications.interviews')->middleware($hrOnly);
+    Route::post('/recruitment/interviews/{interview}', [JobApplicationController::class, 'updateInterview'])
+        ->name('recruitment.interviews.update')->middleware($hrOnly);
+    Route::post('/recruitment/applications/{application}/convert', [JobApplicationController::class, 'convert'])
+        ->name('recruitment.applications.convert')->middleware($hrOnly);
+    Route::get('/recruitment/applications/{application}/cv', [JobApplicationController::class, 'downloadCv'])
+        ->name('recruitment.applications.cv')->middleware($allRoles);
+
+    // Fase 6B onboarding/offboarding: template HR; checklist HR
+    // semua, atasan bawahan, karyawan miliknya (controller/service).
+    Route::get('/onboarding/templates', [OnboardingTemplateController::class, 'index'])
+        ->name('onboarding.templates.index')->middleware($hrOnly);
+    Route::post('/onboarding/templates', [OnboardingTemplateController::class, 'store'])
+        ->name('onboarding.templates.store')->middleware($hrOnly);
+    Route::post('/onboarding/templates/{template}', [OnboardingTemplateController::class, 'update'])
+        ->name('onboarding.templates.update')->middleware($hrOnly);
+    Route::delete('/onboarding/templates/{template}', [OnboardingTemplateController::class, 'destroy'])
+        ->name('onboarding.templates.destroy')->middleware($hrOnly);
+    Route::get('/onboarding', [OnboardingController::class, 'index'])
+        ->name('onboarding.index')->middleware($allRoles);
+    Route::get('/onboarding/{checklist}', [OnboardingController::class, 'show'])
+        ->name('onboarding.show')->middleware($allRoles);
+    Route::post('/onboarding/items/{item}/toggle', [OnboardingController::class, 'toggleItem'])
+        ->name('onboarding.items.toggle')->middleware($allRoles);
+
+    // Fase 6C backup database: HR saja (unduh/hapus tercatat audit).
+    Route::get('/backups', [BackupController::class, 'index'])
+        ->name('backups.index')->middleware($hrOnly);
+    Route::post('/backups', [BackupController::class, 'store'])
+        ->name('backups.store')->middleware($hrOnly);
+    Route::get('/backups/{filename}/download', [BackupController::class, 'download'])
+        ->name('backups.download')->middleware($hrOnly)
+        ->where('filename', '[A-Za-z0-9._-]+');
+    Route::delete('/backups/{filename}', [BackupController::class, 'destroy'])
+        ->name('backups.destroy')->middleware($hrOnly)
+        ->where('filename', '[A-Za-z0-9._-]+');
+
+    // HR mereset 2FA karyawan yang kehilangan authenticator.
+    Route::post('/employees/{employee}/reset-two-factor',
+        [SecurityController::class, 'resetEmployeeTwoFactor'])
+        ->name('employees.reset-two-factor')->middleware($hrOnly);
+
+    // Riwayat login semua pengguna: HR saja.
+    Route::get('/login-histories', [SecurityController::class, 'loginHistories'])
+        ->name('login-histories.index')->middleware($hrOnly);
+
+    // Paklaring (surat keterangan kerja): HR atau pemilik.
+    Route::get('/employees/{employee}/paklaring', [PaklaringController::class, 'show'])
+        ->name('employees.paklaring')->middleware($allRoles);
+
+    // Fase 6D operasi: status sistem dan ekspor CSV operasional,
+    // HR saja (unduhan ekspor tercatat audit log).
+    Route::get('/system-status', [SystemStatusController::class, 'index'])
+        ->name('system-status.index')->middleware($hrOnly);
+    Route::get('/exports/employees', [DataExportController::class, 'employees'])
+        ->name('exports.employees')->middleware($hrOnly);
+    Route::get('/exports/presences', [DataExportController::class, 'presences'])
+        ->name('exports.presences')->middleware($hrOnly);
+    Route::get('/exports/leave-requests', [DataExportController::class, 'leaveRequests'])
+        ->name('exports.leave-requests')->middleware($hrOnly);
+    Route::get('/exports/overtime', [DataExportController::class, 'overtimeRequests'])
+        ->name('exports.overtime')->middleware($hrOnly);
 });
 
 Route::middleware('auth')->group(function () {
+    // Halaman Keamanan (2FA + riwayat login saya): semua pengguna login,
+    // tanpa gerbang role agar HR yang wajib 2FA tetap bisa aktivasi.
+    Route::get('/security', [SecurityController::class, 'index'])
+        ->name('security.index');
+    Route::post('/security/two-factor', [SecurityController::class, 'startTwoFactor'])
+        ->name('security.two-factor.start');
+    Route::post('/security/two-factor/confirm', [SecurityController::class, 'confirmTwoFactor'])
+        ->name('security.two-factor.confirm')->middleware('throttle:5,1');
+    Route::delete('/security/two-factor', [SecurityController::class, 'destroyTwoFactor'])
+        ->name('security.two-factor.destroy');
+    Route::post('/security/two-factor/recovery-codes',
+        [SecurityController::class, 'regenerateRecoveryCodes'])
+        ->name('security.two-factor.recovery-codes');
+
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');

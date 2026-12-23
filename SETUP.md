@@ -1,6 +1,8 @@
 # Setup
 
-Panduan setup lengkap ada di [README.md](README.md). Ringkasnya:
+Panduan setup lengkap ada di [README.md](README.md); untuk server
+produksi (Docker Compose/manual, HTTPS, checklist go-live) lihat
+[DEPLOYMENT.md](DEPLOYMENT.md). Ringkasnya:
 
 ## Prasyarat
 

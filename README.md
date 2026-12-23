@@ -1,11 +1,17 @@
 # Human Resource App
 
+[![Tests](https://github.com/aribaqil2/huma-resource-app/actions/workflows/tests.yml/badge.svg)](https://github.com/aribaqil2/huma-resource-app/actions/workflows/tests.yml)
+
 Aplikasi HR berbasis Laravel 12 untuk PT. CEREAKTIVE: karyawan, departemen,
 role, tugas dengan submission & review, presensi check in/out, hari libur,
 pengajuan cuti, payroll korporat Indonesia (BPJS Kesehatan,
 JHT/JP/JKK/JKM, PPh 21 TER) dengan slip gaji berkop perusahaan, struktur
 organisasi, approval berjenjang atasan -> HR, audit log, dokumen &
 riwayat karyawan, dan impor karyawan CSV.
+
+Untuk menjalankan di server perusahaan (Docker Compose atau manual di
+Ubuntu, HTTPS, queue worker, scheduler, backup, checklist go-live),
+lihat [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## Syarat
 
@@ -31,7 +37,10 @@ Buat database MySQL, misalnya:
 CREATE DATABASE huma_resource_app;
 ```
 
-Atur koneksi database di `.env`:
+`.env.example` adalah template produksi (lihat DEPLOYMENT.md); untuk
+lokal ubah `APP_ENV=local`, `APP_DEBUG=true`,
+`APP_URL=http://127.0.0.1:8000`, `SESSION_SECURE_COOKIE=false`, lalu
+atur koneksi database di `.env`:
 
 ```dotenv
 DB_CONNECTION=mysql
@@ -64,7 +73,7 @@ password yang sudah diganti.
 
 ## Alternatif SQLite
 
-Tanpa MySQL, pakai SQLite (nilai bawaan `.env.example`):
+Tanpa MySQL, pakai SQLite:
 
 ```bash
 touch database/database.sqlite
@@ -72,7 +81,8 @@ php artisan migrate --seed
 php artisan serve
 ```
 
-Pastikan `.env` berisi `DB_CONNECTION=sqlite`.
+Pastikan `.env` berisi `DB_CONNECTION=sqlite` (beserta nilai lokal di
+atas: `APP_ENV=local`, `APP_DEBUG=true`, `SESSION_SECURE_COOKIE=false`).
 
 ## Test
 
@@ -257,6 +267,116 @@ php artisan migrate
 
 Tidak ada seeder baru yang wajib; izin Fase 5 mengikuti bawaan
 `config/permissions.php` dan dapat diubah HR di halaman Roles.
+
+## Keamanan & Backup (Fase 6C)
+
+- **2FA TOTP** (RFC 6238, tanpa package tambahan): setiap pengguna dapat
+  mengaktifkannya dari menu **Keamanan** — masukkan secret manual atau URL
+  `otpauth://` ke aplikasi authenticator, konfirmasi dengan kode 6 digit +
+  password, lalu simpan 8 recovery codes sekali pakai yang hanya ditampilkan
+  sekali. Login berikutnya meminta kode TOTP atau satu recovery code
+  (tantangan dibatasi rate limit, sesi sementara maks. 10 menit). Secret dan
+  hash recovery codes tersimpan terenkripsi. HR dapat mereset 2FA karyawan
+  dari halaman detail karyawan (tercatat di audit log).
+- **Wajib 2FA untuk HR**: aktifkan di Company Profile
+  (`require_two_factor_for_hr`, bawaan mati). HR tanpa 2FA diarahkan ke
+  halaman Keamanan untuk aktivasi; logout tetap bisa.
+- **Riwayat login**: sukses/gagal/logout (termasuk email tak dikenal dan
+  gagal 2FA) tercatat dengan IP dan user agent. Pengguna melihat riwayatnya
+  di menu Keamanan, HR melihat semua di menu Keamanan → "Lihat Semua
+  Pengguna". Lima kegagalan dalam 1 jam memunculkan banner peringatan.
+- **Password baru/diubah** (register, reset, profil) minimal 10 karakter
+  berisi huruf dan angka; password lama tidak dipaksa ganti. Mengganti atau
+  mereset password memutus sesi perangkat lain.
+- **Header keamanan** (nosniff, `X-Frame-Options: SAMEORIGIN`,
+  `Referrer-Policy: same-origin`, `Permissions-Policy`) terpasang di semua
+  respons web. Di produksi belakang HTTPS atur `SESSION_SECURE_COOKIE=true`
+  di `.env` (`SESSION_HTTP_ONLY=true`, `SESSION_SAME_SITE=lax` sudah bawaan).
+- **Backup database**: `php artisan backup:database` berjalan otomatis
+  harian pukul 02.00 lewat scheduler (pastikan cron `schedule:run` aktif),
+  atau manual dari menu **Backup Database** (HR). Hasil gzip tersimpan di
+  `storage/app/private/backups` (tidak bisa diakses publik) dan dirotasi
+  menyisakan `BACKUP_RETENTION` berkas terbaru (bawaan 7). SQLite disalin
+  berkasnya; MySQL/MariaDB memakai `mysqldump` (password lewat `MYSQL_PWD`,
+  bukan argumen). Unduh/hapus backup tercatat di audit log.
+
+### Pemulihan (Restore) Backup
+
+Uji restore secara berkala di mesin terpisah; backup yang belum pernah
+diuji restore belum tentu bisa dipakai. Simpan juga salinan backup di luar
+server (mis. diunduh HR) agar tidak hilang bersama server.
+
+SQLite (berkas `backup-*.sqlite.gz`):
+
+```bash
+php artisan down
+gunzip -c storage/app/private/backups/backup-YYYYMMDD-HHMMSS-xxxxxx.sqlite.gz \
+  > database/database.sqlite
+php artisan up
+```
+
+MySQL/MariaDB (berkas `backup-*.sql.gz`; password diminta interaktif):
+
+```bash
+php artisan down
+gunzip -c storage/app/private/backups/backup-YYYYMMDD-HHMMSS-xxxxxx.sql.gz \
+  | mysql -h 127.0.0.1 -u nama_user -p nama_database
+php artisan up
+```
+
+Setelah restore, periksa login dan data terakhir, lalu jalankan
+`php artisan migrate` bila backup berasal dari versi aplikasi yang lebih lama.
+
+Setelah merge Fase 6C, jalankan di mesin lokal:
+
+```bash
+git pull
+php artisan migrate
+```
+
+## Deployment & Operasi (Fase 6D)
+
+- **Docker**: `Dockerfile` multi-stage (build aset Node, vendor
+  Composer tanpa paket dev, runtime php:8.3-fpm non-root dengan
+  ekstensi pdo_mysql/mbstring/bcmath/intl/zip/gd/opcache dan
+  `mysqldump` untuk backup) plus target `web` (nginx). Entrypoint
+  menyiapkan storage, symlink, migrasi opsional via `RUN_MIGRATIONS`,
+  dan cache konfigurasi/view. `docker-compose.yml` menjalankan
+  `app`, `web` (nginx:alpine), `mysql:8` (volume + healthcheck, port
+  tidak diterbitkan), `queue` worker, dan `scheduler`.
+- **CI**: GitHub Actions `.github/workflows/tests.yml` menjalankan
+  test pada push/PR dengan matriks PHP 8.2 & 8.3 (composer install,
+  npm ci + build, SQLite).
+- **Panduan produksi**: [DEPLOYMENT.md](DEPLOYMENT.md) — prasyarat
+  Ubuntu, cara Docker Compose dan manual (nginx + HTTPS certbot),
+  `.env` produksi, ganti password HR, queue worker
+  supervisor/systemd, cron scheduler, backup + pemulihan, update
+  aplikasi, dan checklist go-live perusahaan.
+- **Health check**: `GET /health` publik menjawab JSON
+  `{"status":"ok","database":"ok"}` (200) atau 503 bila database
+  tidak terjangkau, tanpa data sensitif. Menu **Status Sistem** (HR)
+  menampilkan versi PHP/Laravel, koneksi database, antrean menunggu/
+  gagal, ruang disk storage, backup terakhir, dan jadwal otomatis
+  berikutnya.
+- **Ekspor CSV tambahan** (HR, tercatat audit log): data karyawan
+  (tanpa gaji, tunjangan, nomor rekening, BPJS, NPWP), presensi per
+  bulan, cuti per tahun, dan lembur per bulan — dari menu Status
+  Sistem dan tombol Ekspor CSV di Employees; periode lain lewat
+  parameter `?year=&month=`. Melengkapi ekspor payroll/BPJS/PPh 21/
+  transfer bank (Fase 4) dan rekap kinerja (Fase 5).
+- **PDF**: dokumen cetak (slip gaji, slip THR, bukti potong,
+  paklaring) disimpan sebagai PDF lewat Ctrl+P → "Save as PDF" di
+  browser; tidak ada generator PDF di server.
+
+Setelah merge Fase 6D, jalankan di mesin lokal:
+
+```bash
+git pull
+php artisan migrate
+```
+
+Tidak ada migrasi/seeder baru yang wajib; `.env.example` kini template
+produksi, jadi `.env` lokal lama tidak perlu diubah.
 
 ## Catatan
 

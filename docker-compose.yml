@@ -1,0 +1,142 @@
+# Docker Compose produksi Human Resource App (Fase 6D).
+#
+# Persiapan: cp .env.example .env, isi APP_KEY, APP_URL, DB_PASSWORD,
+# MYSQL_ROOT_PASSWORD, dan pengaturan mail. Nilai DB_* di .env juga
+# dipakai Compose untuk membuat database/pengguna MySQL pertama kali.
+# Panduan lengkap ada di DEPLOYMENT.md.
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    image: huma-resource-app:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Di dalam jaringan Compose database selalu service mysql.
+      # Nilai bawaan diselaraskan dengan service mysql di bawah;
+      # tetap wajib diganti lewat .env untuk produksi.
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: "${DB_DATABASE:-huma_resource_app}"
+      DB_USERNAME: "${DB_USERNAME:-huma}"
+      DB_PASSWORD: "${DB_PASSWORD:-change-me-db-password}"
+      # Migrasi hanya dari service ini agar tidak balapan antar-container.
+      RUN_MIGRATIONS: "${RUN_MIGRATIONS:-true}"
+    volumes:
+      - app-storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # php-fpm baru mendengarkan setelah entrypoint (migrasi + cache)
+    # selesai, jadi sehat berarti siap melayani dan database termigrasi.
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  web:
+    build:
+      context: .
+      target: web
+    image: huma-resource-web:latest
+    restart: unless-stopped
+    ports:
+      # Di belakang reverse proxy HTTPS, ikat ke 127.0.0.1 saja:
+      # "127.0.0.1:${APP_PORT:-8080}:80"
+      - "${APP_PORT:-8080}:80"
+    volumes:
+      # Berkas publik unggahan (logo) dibaca nginx langsung.
+      - app-storage:/var/www/html/storage:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  mysql:
+    image: mysql:8
+    restart: unless-stopped
+    # Port database tidak diterbitkan ke host; hanya jaringan Compose.
+    environment:
+      MYSQL_DATABASE: "${DB_DATABASE:-huma_resource_app}"
+      MYSQL_USER: "${DB_USERNAME:-huma}"
+      MYSQL_PASSWORD: "${DB_PASSWORD:-change-me-db-password}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-change-me-root-password}"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  queue:
+    image: huma-resource-app:latest
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: "${DB_DATABASE:-huma_resource_app}"
+      DB_USERNAME: "${DB_USERNAME:-huma}"
+      DB_PASSWORD: "${DB_PASSWORD:-change-me-db-password}"
+      RUN_MIGRATIONS: "false"
+    volumes:
+      - app-storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    command: ["php", "artisan", "queue:work", "--tries=3", "--timeout=90", "--sleep=3"]
+
+  scheduler:
+    image: huma-resource-app:latest
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: "${DB_DATABASE:-huma_resource_app}"
+      DB_USERNAME: "${DB_USERNAME:-huma}"
+      DB_PASSWORD: "${DB_PASSWORD:-change-me-db-password}"
+      RUN_MIGRATIONS: "false"
+    volumes:
+      - app-storage:/var/www/html/storage
+    depends_on:
+      mysql:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    # Pengingat harian 07.00 dan backup database 02.00 (routes/console.php).
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          php artisan schedule:run --no-interaction
+          # Tidur sampai awal menit berikutnya agar tidak ada menit terlewat.
+          sleep $((60 - $(date +%s) % 60))
+        done
+
+volumes:
+  mysql-data:
+  app-storage:
