@@ -1,90 +1,52 @@
 @extends('layouts.dashboard')
 
 @section('content')
-    <header class="mb-3">
-        <a href="#" class="burger-btn d-block d-xl-none">
-            <i class="bi bi-justify fs-3"></i>
-        </a>
-    </header>
-
     <div class="page-heading">
         <div class="page-title">
-            <div class="row">
-                <div class="col-12 col-md-6 order-md-1 order-last">
-                    <h3>Payrolls</h3>
-                    <p class="text-subtitle text-muted">Manage payroll data</p>
-                </div>
-                <div class="col-12 col-md-6 order-md-2 order-first">
-                    <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
-                        <ol class="breadcrumb">
-                            <li class="breadcrumb-item"><a href="/">Dashboard</a></li>
-                            <li class="breadcrumb-item " aria-current="page">Payrolls </li>
-                            <li class="breadcrumb-item active" aria-current="page">Index</li>
-                        </ol>
-                    </nav>
-                </div>
-            </div>
+            <h3>Payrolls</h3>
+            <p class="text-subtitle text-muted">Slip gaji per periode</p>
         </div>
         <section class="section">
             <div class="card">
-                <div class="card-header">
-                    <h5 class="card-title">
-                        Data
-                    </h5>
-                </div>
                 <div class="card-body">
-                    <div class="d-flex">
-                        @if (session('role') == 'HR')
-                            <a href="{{ Route('payrolls.create') }}" class="btn btn-primary mb-3 ms-auto">New payroll</a>
-                        @endif
-                    </div>
-
                     @if (session('success'))
                         <div class="alert alert-success">{{ session('success') }}</div>
                     @endif
-                    <table class="table table-striped" id="table1">
+                    @if (session('role') == 'HR')
+                        <a href="{{ route('payroll-periods.index') }}" class="btn btn-primary mb-3">Payroll Periods</a>
+                    @endif
+                    <table class="table table-striped">
                         <thead>
                             <tr>
-                                <th>Employee</th>
-                                <th>Salary</th>
-                                <th>Deductions</th>
-                                <th>Bonuses</th>
-                                <th>Net Salary</th>
-                                <th>Pay Date</th>
-                                <th>Options</th>
+                                <th>Karyawan</th><th>Periode</th><th>Bruto</th>
+                                <th>Total Potongan</th><th>Gaji Bersih</th>
+                                <th>Tanggal Bayar</th><th>Status</th><th>Options</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @foreach ($payrolls as $payroll)
+                            @forelse ($payrolls as $payroll)
                                 <tr>
-                                    <td>{{ $payroll->employee->fullname }}</td>
-                                    <td>{{ number_format($payroll->salary) }}</td>
-                                    <td>{{ number_format($payroll->deductions) }}</td>
-                                    <td>{{ number_format($payroll->bonuses) }}</td>
-                                    <td>{{ number_format($payroll->net_salary) }}</td>
-                                    <td>{{ $payroll->pay_date }}</td>
-
+                                    <td>{{ $payroll->employee_name ?? $payroll->employee?->fullname }}</td>
+                                    <td>{{ $payroll->period?->label() ?? '-' }}</td>
+                                    <td>Rp{{ number_format($payroll->gross_salary ?: $payroll->salary, 0, ',', '.') }}</td>
+                                    <td>Rp{{ number_format($payroll->total_deductions ?: $payroll->deductions, 0, ',', '.') }}</td>
+                                    <td><strong>Rp{{ number_format($payroll->net_salary, 0, ',', '.') }}</strong></td>
+                                    <td>{{ \Carbon\Carbon::parse($payroll->pay_date)->format('d M Y') }}</td>
+                                    <td><span class="badge bg-primary">{{ ucfirst($payroll->status ?? 'calculated') }}</span></td>
                                     <td>
-                                        <a href="{{ route('payrolls.show', $payroll->id) }}"class="btn btn-info btn-sm">Salary
-                                            Slip</a>
-                                            @if (session('role') == 'HR')
-                                        <a href="{{ route('payrolls.edit', $payroll->id) }}"class="btn btn-warning btn-sm">Edit</a>
-
-                                        <form action="{{ route('payrolls.destroy', $payroll->id) }}" method="POST"
-                                            style="display: inline">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button type="submit" class="btn btn-danger btn-sm">Delete</button>
-                                        </form>
+                                        <a href="{{ route('payrolls.show', $payroll) }}" class="btn btn-info btn-sm">Slip Gaji</a>
+                                        @if (session('role') == 'HR' && ! $payroll->isLocked() && $payroll->payroll_period_id)
+                                            <a href="{{ route('payrolls.edit', $payroll) }}" class="btn btn-warning btn-sm">Penyesuaian</a>
                                         @endif
                                     </td>
                                 </tr>
-                            @endforeach
+                            @empty
+                                <tr><td colspan="8" class="text-muted">Belum ada data payroll.</td></tr>
+                            @endforelse
                         </tbody>
                     </table>
                 </div>
             </div>
-
         </section>
     </div>
 @endsection

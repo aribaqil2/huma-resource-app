@@ -156,6 +156,8 @@
                         </div>
 
 
+                        @include('employees._payroll_fields')
+
                         <button type="submit" class="btn btn-primary">Update Employee</button>
                         <a href="{{ Route('employees.index') }}" class="btn btn-secondary">Cancel</a>
                     </form>

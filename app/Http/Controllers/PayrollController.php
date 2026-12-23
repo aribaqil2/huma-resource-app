@@ -2,82 +2,104 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Models\CompanySetting;
 use App\Models\Payroll;
-use App\Models\Employee;
+use App\Services\PayrollPeriodService;
+use App\Support\Terbilang;
+use Illuminate\Http\Request;
 
 class PayrollController extends Controller
 {
     public function index()
     {
-        if (session('role') == 'HR') {
-            $payrolls = Payroll::all();
-        } else {
-            $payrolls = Payroll::where('employee_id', session('employee_id'))->get();
-        }
-        // Logic to retrieve and display payroll records
+        $payrolls = Payroll::with(['employee', 'period'])
+            ->when(session('role') !== 'HR', fn ($query) => $query->where('employee_id', session('employee_id')))
+            ->latest('pay_date')
+            ->get();
+
         return view('payrolls.index', compact('payrolls'));
     }
 
+    /** Payroll korporat dibuat per periode, bukan lagi input manual per karyawan. */
     public function create()
     {
-        $employees = Employee::all();
-        // Logic to show the form for creating a new payroll record
-        return view('payrolls.create', compact('employees'));
+        return redirect()->route('payroll-periods.index');
     }
 
-    public function store(Request $request)
+    public function store()
     {
-        $request->validate([
-            'employee_id' => 'required',
-            'salary' => 'required|numeric',
-            'bonuses' => 'required|numeric',
-            'deductions' => 'required|numeric',
-            'pay_date' => 'required|date',
-        ]);
-
-        $netsalary = $request->salary + $request->bonuses - $request->deductions;
-        $request->merge(['net_salary' => $netsalary]);
-
-        Payroll::create($request->all());
-
-        return redirect()->route('payrolls.index')->with('success', 'Payroll record created successfully.');
+        return redirect()->route('payroll-periods.index');
     }
 
-    public function edit(Payroll $payroll)
-    {
-        $employees = Employee::all();
-        // Logic to show the form for editing a payroll record
-        return view('payrolls.edit', compact('payroll', 'employees'));
-    }
-
-    public function update(Request $request, Payroll $payroll)
-    {
-        $request->validate([
-            'employee_id' => 'required',
-            'salary' => 'required|numeric',
-            'bonuses' => 'required|numeric',
-            'deductions' => 'required|numeric',
-            'pay_date' => 'required|date',
-        ]);
-
-        $netsalary = $request->salary + $request->bonuses - $request->deductions;
-        $request->merge(['net_salary' => $netsalary]);
-
-        $payroll->update($request->all());
-
-        return redirect()->route('payrolls.index')->with('success', 'Payroll record updated successfully.');
-    }
-
+    /** Slip gaji siap cetak. HR dapat melihat semua, karyawan hanya miliknya. */
     public function show(Payroll $payroll)
     {
-        // Logic to display a specific payroll record
-        return view('payrolls.show', compact('payroll'));
+        $this->authorizePayrollAccess($payroll);
+
+        $payroll->load(['employee.department', 'period', 'items']);
+
+        return view('payrolls.show', [
+            'payroll' => $payroll,
+            'company' => CompanySetting::current(),
+            'terbilang' => Terbilang::rupiah((int) round($payroll->net_salary)),
+        ]);
+    }
+
+    /** Form penyesuaian penghasilan/potongan lain sebelum periode disetujui. */
+    public function edit(Payroll $payroll)
+    {
+        $this->authorizeHrAndUnlocked($payroll);
+
+        return view('payrolls.edit', compact('payroll'));
+    }
+
+    public function update(Request $request, Payroll $payroll, PayrollPeriodService $service)
+    {
+        $this->authorizeHrAndUnlocked($payroll);
+
+        $validated = $request->validate([
+            'other_earnings' => 'required|numeric|min:0',
+            'other_deductions' => 'required|numeric|min:0',
+        ]);
+
+        $service->recalculate(
+            $payroll,
+            (float) $validated['other_earnings'],
+            (float) $validated['other_deductions'],
+        );
+
+        return redirect()->route('payroll-periods.show', $payroll->payroll_period_id)
+            ->with('success', 'Payroll dihitung ulang.');
     }
 
     public function destroy(Payroll $payroll)
     {
+        $this->authorizeHrAndUnlocked($payroll);
         $payroll->delete();
-        return redirect()->route('payrolls.index')->with('success', 'Payroll record deleted successfully.');
+
+        return redirect()->route('payrolls.index')
+            ->with('success', 'Payroll record deleted successfully.');
+    }
+
+    private function authorizePayrollAccess(Payroll $payroll): void
+    {
+        if (session('role') !== 'HR' && (int) session('employee_id') !== $payroll->employee_id) {
+            abort(403, 'Unauthorized action.');
+        }
+    }
+
+    private function authorizeHrAndUnlocked(Payroll $payroll): void
+    {
+        if (session('role') !== 'HR') {
+            abort(403, 'Unauthorized action.');
+        }
+
+        if (! $payroll->payroll_period_id) {
+            abort(403, 'Payroll lama tanpa periode tidak dapat disesuaikan.');
+        }
+
+        if ($payroll->isLocked()) {
+            abort(403, 'Periode payroll sudah disetujui dan terkunci.');
+        }
     }
 }
