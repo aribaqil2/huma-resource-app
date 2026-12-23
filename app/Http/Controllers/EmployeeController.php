@@ -187,6 +187,8 @@ class EmployeeController extends Controller
             'bank_account_name' => 'nullable|string|max:100',
             'bpjs_health_number' => 'nullable|string|max:50',
             'bpjs_employment_number' => 'nullable|string|max:50',
+            'tax_id' => 'nullable|string|max:30',
+            'whatsapp_number' => 'nullable|string|max:20',
         ]);
 
         $this->organization->assertValidSupervisor(
@@ -209,6 +211,8 @@ class EmployeeController extends Controller
             'contract_end_date' => $validated['contract_end_date'] ?? null,
             'probation_end_date' => $validated['probation_end_date'] ?? null,
             'resign_date' => $validated['resign_date'] ?? null,
+            'tax_id' => $validated['tax_id'] ?? null,
+            'whatsapp_number' => $validated['whatsapp_number'] ?? null,
         ]);
     }
 }

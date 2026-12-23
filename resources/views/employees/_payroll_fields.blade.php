@@ -75,4 +75,16 @@
         <input type="text" class="form-control" name="bpjs_employment_number"
             value="{{ old('bpjs_employment_number', $employee->bpjs_employment_number ?? '') }}">
     </div>
+    <div class="col-md-6 mb-3">
+        <label class="form-label">NPWP Karyawan (opsional, untuk bukti potong)</label>
+        <input type="text" class="form-control" name="tax_id"
+            value="{{ old('tax_id', $employee->tax_id ?? '') }}">
+        <small class="text-muted">Hanya tampil ke HR dan karyawan pemilik.</small>
+    </div>
+    <div class="col-md-6 mb-3">
+        <label class="form-label">Nomor WhatsApp (opsional, untuk pemberitahuan slip)</label>
+        <input type="text" class="form-control" name="whatsapp_number"
+            value="{{ old('whatsapp_number', $employee->whatsapp_number ?? '') }}">
+    </div>
 </div>
+

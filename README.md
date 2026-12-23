@@ -127,6 +127,80 @@ php artisan db:seed
 `db:seed` bersifat idempotent dan hanya mengisi izin bawaan role yang
 belum diatur HR.
 
+## Payroll Tuntas (Fase 4)
+
+- **THR** (menu THR, HR): buat pembayaran THR (nama/tanggal hari raya,
+  tanggal bayar), generate snapshot per karyawan aktif/probation, lalu
+  disetujui HR lain (maker-checker). Rumus Permenaker 6/2016: masa
+  kerja bulan penuh dari `hire_date` sampai tanggal hari raya;
+  >= 12 bulan = 1 bulan upah (gaji pokok + tunjangan tetap), 1-11 bulan
+  prorata masa kerja/12, di bawah 1 bulan tidak berhak. UI memperingatkan
+  bila tanggal bayar melewati H-7 sebelum hari raya. THR dibayar lewat
+  payroll bulan pembayaran sebagai komponen kena pajak (tidak masuk
+  dasar BPJS) sehingga PPh 21 dipotong satu jalur bersama gaji bulan
+  itu; status THR menjadi Dibayar saat periode payroll itu dibayar.
+  Setiap karyawan memiliki slip THR siap cetak (HR/pemilik).
+- **Bonus** (menu Bonus): HR membuat bonus kinerja/tahunan/proyek/
+  lainnya dengan bulan target; HR lain menyetujui (tanpa self-approval).
+  Bonus approved masuk payroll periode target sekali saja sebagai
+  komponen "Bonus ..." kena pajak dan tampil di slip. Karyawan melihat
+  bonusnya sendiri.
+- **Kasbon** (menu Kasbon): karyawan mengajukan (jumlah, tenor, alasan)
+  dengan approval atasan langsung lalu HR seperti cuti/lembur; HR dapat
+  membuat langsung untuk karyawan lain. Cicilan = jumlah/tenor (sisa
+  pembulatan di cicilan terakhir), mulai bulan berikutnya setelah
+  approved, dan tidak boleh melebihi 50% gaji pokok + tunjangan tetap
+  (`config/payroll.php` -> `loan.max_installment_ratio`). Cicilan
+  otomatis menjadi potongan payroll "Cicilan Kasbon" sekali per periode;
+  saldo berkurang saat periode payroll ditandai dibayar. HR dapat
+  melunasi dipercepat; kasbon dapat dibatalkan sebelum cicilan masuk
+  payroll. Karyawan melihat sisa pinjamannya.
+- **PPh 21 Desember**: periode Desember tidak memakai TER. PPh dihitung
+  ulang setahun (PMK 168/2023): bruto Januari-Desember dari
+  `taxable_gross` payroll (termasuk THR/bonus/lembur/premi pemberi
+  kerja), dikurangi biaya jabatan 5% maks. Rp500.000 x bulan bekerja,
+  iuran JHT+JP karyawan setahun, dan PTKP, PKP dibulatkan ke bawah
+  ribuan, tarif Pasal 17, dikurangi PPh Januari-November yang sudah
+  dipotong. Kelebihan potong dikembalikan sebagai komponen penghasilan
+  "Pengembalian Kelebihan PPh 21". Bila data Januari-November tidak
+  lengkap, HR mengisi bruto & PPh sebelum memakai aplikasi per karyawan
+  per tahun di menu Bukti Potong, lalu generate ulang Desember.
+- **Bukti Potong** (menu Bukti Potong): halaman cetak gaya 1721-A1/BPA1
+  per karyawan per tahun (HR/pemilik saja; NPWP karyawan opsional di data
+  karyawan). Ini ringkasan internal, bukan pengganti e-Bupot Coretax.
+- **Laporan Payroll** (HR): ringkasan per periode (bruto, BPJS per
+  program karyawan/perusahaan, PPh 21, lembur, THR, bonus, cicilan,
+  neto, biaya perusahaan) + CSV, rekap BPJS per karyawan, dan rekap
+  PPh 21 per karyawan per masa. **Ekspor transfer bank** CSV generik
+  untuk periode approved/paid dengan kolom `nama_penerima,bank,
+  nomor_rekening,nominal,keterangan` (nominal = gaji bersih); petakan
+  ke format mass-transfer bank masing-masing. Nomor rekening hanya
+  muncul di ekspor ini, dan setiap unduhan tercatat audit log.
+- **Maker-checker payroll**: periode mencatat pembuat/peng-generate;
+  approve dan mark paid hanya HR berbeda. Bila perusahaan hanya punya
+  satu HR, aktifkan "izinkan maker-checker dilewati bila satu HR" di
+  Company Profile (default mati); perubahan pengaturan dan setiap
+  pemakaian bypass tercatat audit log. Aturan yang sama berlaku untuk
+  persetujuan THR dan bonus.
+- **Kirim slip**: tombol Email/WhatsApp per karyawan/per periode di
+  halaman periode payroll, status terkirim/gagal tercatat. Pesan hanya
+  pemberitahuan ringkas + tautan slip yang membutuhkan login; nominal
+  gaji tidak dikirim ke email/gateway pihak ketiga. WhatsApp memakai
+  gateway Fonnte dan hanya aktif bila `FONNTE_TOKEN` terisi di `.env`
+  (tanpa token tombol nonaktif). Nomor WhatsApp karyawan diisi di data
+  karyawan (opsional; bila kosong memakai nomor telepon).
+
+Setelah merge Fase 4, jalankan di mesin lokal:
+
+```bash
+git pull
+php artisan migrate
+```
+
+Tidak ada seeder baru yang wajib dijalankan untuk Fase 4. Isi
+`FONNTE_TOKEN` di `.env` hanya bila ingin mengaktifkan kirim slip via
+WhatsApp.
+
 ## Catatan
 
 - Akun pengguna harus terhubung ke data karyawan (`users.employee_id`)

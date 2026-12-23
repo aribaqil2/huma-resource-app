@@ -10,6 +10,7 @@ use App\Models\PayrollItem;
 use App\Models\PayrollPeriod;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Menjalankan payroll satu periode: menghitung gaji semua karyawan aktif
@@ -23,6 +24,15 @@ use Illuminate\Support\Facades\DB;
  * Lembur yang baru disetujui setelah periode disetujui tidak masuk,
  * karena periode terkunci tidak bisa di-generate ulang (dijaga
  * PayrollPeriodController::generate).
+ *
+ * Fase 4: pola klaim yang sama dipakai THR approved (bulan pembayaran),
+ * bonus approved (bulan target), dan cicilan kasbon jatuh tempo.
+ * Periode Desember tidak memakai TER: PPh 21 dihitung ulang setahun
+ * (AnnualTaxCalculator) dari bruto Januari-Desember; kelebihan potong
+ * dikembalikan sebagai komponen penghasilan. Approve/mark paid
+ * menerapkan maker-checker terhadap pembuat & peng-generate terakhir.
+ * Saat periode dibayar, THR/bonus menjadi paid dan saldo kasbon
+ * berkurang.
  */
 class PayrollPeriodService
 {
@@ -31,9 +41,15 @@ class PayrollPeriodService
         private OvertimeCalculator $overtimeCalculator,
         private WorkCalendarService $calendar,
         private LeaveService $leaveService,
+        private ThrService $thrService,
+        private BonusService $bonusService,
+        private LoanService $loanService,
+        private AnnualTaxCalculator $annualTaxCalculator,
+        private MakerCheckerService $makerChecker,
+        private AuditLogger $audit,
     ) {}
 
-    public function generate(PayrollPeriod $period): int
+    public function generate(PayrollPeriod $period, ?Employee $actor = null): int
     {
         $company = CompanySetting::current();
         // Karyawan aktif dan masa percobaan sama-sama digaji.
@@ -41,7 +57,7 @@ class PayrollPeriodService
             ->working()
             ->get();
 
-        DB::transaction(function () use ($period, $company, $employees) {
+        DB::transaction(function () use ($period, $company, $employees, $actor) {
             foreach ($employees as $employee) {
                 $existing = Payroll::where('payroll_period_id', $period->id)
                     ->where('employee_id', $employee->id)
@@ -56,7 +72,10 @@ class PayrollPeriodService
                 );
             }
 
-            $period->update(['status' => PayrollPeriod::STATUS_CALCULATED]);
+            $period->update([
+                'status' => PayrollPeriod::STATUS_CALCULATED,
+                'generated_by' => $actor?->id ?? $period->generated_by,
+            ]);
         });
 
         return $employees->count();
@@ -78,6 +97,80 @@ class PayrollPeriodService
         );
     }
 
+    /**
+     * Setujui & kunci periode. Maker-checker: pembuat/peng-generate
+     * terakhir tidak boleh menyetujui (kecuali bypass satu HR aktif,
+     * yang dicatat audit).
+     *
+     * @throws ValidationException
+     */
+    public function approve(PayrollPeriod $period, Employee $actor): void
+    {
+        if ($period->status !== PayrollPeriod::STATUS_CALCULATED) {
+            throw ValidationException::withMessages([
+                'status' => 'Generate payroll terlebih dahulu sebelum menyetujui.',
+            ]);
+        }
+
+        $this->assertMakerChecker($period, $actor, 'menyetujui');
+
+        DB::transaction(function () use ($period, $actor) {
+            $period->update([
+                'status' => PayrollPeriod::STATUS_APPROVED,
+                'approved_by' => $actor->id,
+                'approved_at' => now(),
+            ]);
+            $period->payrolls()->update(['status' => PayrollPeriod::STATUS_APPROVED]);
+        });
+    }
+
+    /**
+     * Tandai periode dibayar; THR/bonus yang masuk periode ini menjadi
+     * paid dan cicilan kasbon mengurangi saldo pinjaman.
+     *
+     * @throws ValidationException
+     */
+    public function markPaid(PayrollPeriod $period, Employee $actor): void
+    {
+        if ($period->status !== PayrollPeriod::STATUS_APPROVED) {
+            throw ValidationException::withMessages([
+                'status' => 'Periode harus disetujui sebelum ditandai dibayar.',
+            ]);
+        }
+
+        $this->assertMakerChecker($period, $actor, 'menandai dibayar');
+
+        DB::transaction(function () use ($period, $actor) {
+            $period->update([
+                'status' => PayrollPeriod::STATUS_PAID,
+                'paid_by' => $actor->id,
+                'paid_at' => now(),
+            ]);
+            $period->payrolls()->update(['status' => PayrollPeriod::STATUS_PAID]);
+            $this->thrService->syncPaidForPeriod($period);
+            $this->bonusService->syncPaidForPeriod($period);
+            $this->loanService->syncPaidForPeriod($period);
+        });
+    }
+
+    /** @throws ValidationException bila maker-checker dilanggar */
+    private function assertMakerChecker(PayrollPeriod $period, Employee $actor, string $action): void
+    {
+        $check = $this->makerChecker->check(
+            $actor, [$period->created_by, $period->generated_by]
+        );
+
+        if (! $check['allowed']) {
+            throw ValidationException::withMessages(['status' => $check['reason']]);
+        }
+
+        if ($check['bypassed']) {
+            $this->audit->log('maker_checker_bypassed', $period,
+                "Maker-checker payroll {$period->label()} dilewati saat {$action} (satu HR)",
+                null, ['actor_id' => $actor->id, 'action' => $action], $actor);
+        }
+    }
+
     private function storePayroll(
         PayrollPeriod $period,
         Employee $employee,
@@ -88,8 +181,11 @@ class PayrollPeriodService
         return DB::transaction(function () use ($period, $employee, $company, $otherEarnings, $otherDeductions) {
             [$overtimePay, $overtimeHours] = $this->claimOvertime($period, $employee, $company);
             [$unpaidLeaveDays, $unpaidLeaveDeduction] = $this->unpaidLeave($period, $employee, $company);
+            [$thrPay, $thrNames] = $this->thrService->claimForPayroll($period, $employee);
+            [$bonusPay, $bonusComponents] = $this->bonusService->claimForPayroll($period, $employee);
+            $loanDeduction = $this->loanService->claimForPayroll($period, $employee);
 
-            $result = $this->calculator->calculate(
+            $calculate = fn (?int $incomeTaxOverride = null, float $taxRefund = 0) => $this->calculator->calculate(
                 basicSalary: (float) $employee->salary,
                 fixedAllowances: $employee->fixedAllowances(),
                 otherEarnings: $otherEarnings,
@@ -99,7 +195,34 @@ class PayrollPeriodService
                 jkkEmployerRate: (float) $company->jkk_rate,
                 overtimePay: $overtimePay,
                 unpaidLeaveDeduction: $unpaidLeaveDeduction,
+                thrPay: $thrPay,
+                bonusPay: $bonusPay,
+                loanDeduction: $loanDeduction,
+                incomeTaxOverride: $incomeTaxOverride,
+                taxRefund: $taxRefund,
             );
+
+            $annualTax = null;
+            if ($period->isDecember()) {
+                // Dua tahap: bruto kena pajak Desember dibutuhkan untuk
+                // hitung ulang setahun, lalu PPh Desember (atau
+                // pengembalian kelebihan potong) diterapkan ke slip.
+                $provisional = $calculate(incomeTaxOverride: 0);
+                $annualTax = $this->annualTaxCalculator->forEmployee(
+                    $employee,
+                    $period->year,
+                    decemberTaxableGross: (float) $provisional['taxable_gross'],
+                    decemberJhtJp: (float) ($provisional['bpjs']['jht_employee']
+                        + $provisional['bpjs']['jp_employee']),
+                    taxStatus: $employee->tax_status ?: 'TK/0',
+                );
+                $result = $calculate(
+                    incomeTaxOverride: $annualTax['december_tax'],
+                    taxRefund: (float) $annualTax['tax_refund'],
+                );
+            } else {
+                $result = $calculate();
+            }
 
             $payroll = Payroll::updateOrCreate(
                 ['payroll_period_id' => $period->id, 'employee_id' => $employee->id],
@@ -132,6 +255,13 @@ class PayrollPeriodService
                     'overtime_hours' => $overtimeHours,
                     'unpaid_leave_days' => $unpaidLeaveDays,
                     'unpaid_leave_deduction' => $result['unpaid_leave_deduction'],
+                    'thr_amount' => $result['thr_pay'],
+                    'bonus_amount' => $result['bonus_pay'],
+                    'loan_deduction' => $result['loan_deduction'],
+                    'tax_refund' => $result['tax_refund'],
+                    'annual_taxable_gross' => $annualTax['annual_taxable_gross'] ?? null,
+                    'annual_income_tax' => $annualTax['annual_tax'] ?? null,
+                    'tax_already_withheld' => $annualTax['already_withheld'] ?? null,
                     'bonuses' => $result['other_earnings'],
                     'deductions' => $result['total_deductions'],
                     'total_deductions' => $result['total_deductions'],
@@ -143,7 +273,9 @@ class PayrollPeriodService
             );
 
             $payroll->items()->delete();
-            $payroll->items()->createMany($this->snapshotItems($employee, $result));
+            $payroll->items()->createMany(
+                $this->snapshotItems($employee, $result, $thrNames, $bonusComponents)
+            );
 
             return $payroll;
         });
@@ -210,9 +342,17 @@ class PayrollPeriodService
         return [$days, $deduction];
     }
 
-    /** @return array<int, array<string, mixed>> */
-    private function snapshotItems(Employee $employee, array $result): array
-    {
+    /**
+     * @param  list<string>  $thrNames
+     * @param  list<array{name: string, amount: int}>  $bonusComponents
+     * @return array<int, array<string, mixed>>
+     */
+    private function snapshotItems(
+        Employee $employee,
+        array $result,
+        array $thrNames = [],
+        array $bonusComponents = [],
+    ): array {
         $items = [];
         $sort = 0;
         $add = function (string $type, string $name, float $amount) use (&$items, &$sort) {
@@ -226,13 +366,22 @@ class PayrollPeriodService
             $add(PayrollItem::TYPE_EARNING, $name, $amount);
         }
         $add(PayrollItem::TYPE_EARNING, 'Upah Lembur', $result['overtime_pay']);
+        if ($thrNames !== []) {
+            // Satu komponen per pembayaran THR; totalnya thr_pay.
+            $add(PayrollItem::TYPE_EARNING, implode(' + ', $thrNames), $result['thr_pay']);
+        }
+        foreach ($bonusComponents as $component) {
+            $add(PayrollItem::TYPE_EARNING, $component['name'], $component['amount']);
+        }
         $add(PayrollItem::TYPE_EARNING, 'Penghasilan Lain', $result['other_earnings']);
+        $add(PayrollItem::TYPE_EARNING, 'Pengembalian Kelebihan PPh 21', $result['tax_refund']);
 
         $add(PayrollItem::TYPE_DEDUCTION, 'BPJS Kesehatan (1%)', $result['bpjs']['health_employee']);
         $add(PayrollItem::TYPE_DEDUCTION, 'JHT (2%)', $result['bpjs']['jht_employee']);
         $add(PayrollItem::TYPE_DEDUCTION, 'Jaminan Pensiun (1%)', $result['bpjs']['jp_employee']);
         $add(PayrollItem::TYPE_DEDUCTION, 'PPh 21', $result['income_tax']);
         $add(PayrollItem::TYPE_DEDUCTION, 'Potongan Cuti Tanpa Bayar', $result['unpaid_leave_deduction']);
+        $add(PayrollItem::TYPE_DEDUCTION, 'Cicilan Kasbon', $result['loan_deduction']);
         $add(PayrollItem::TYPE_DEDUCTION, 'Potongan Lain', $result['other_deductions']);
 
         $add(PayrollItem::TYPE_EMPLOYER_CONTRIBUTION, 'BPJS Kesehatan (4%)', $result['bpjs']['health_employer']);

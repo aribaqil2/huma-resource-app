@@ -11,6 +11,7 @@ class CompanySetting extends Model
         'tax_id', 'logo_path', 'jkk_rate', 'pay_day',
         'work_start_time', 'work_end_time',
         'late_tolerance_minutes', 'work_days_per_week',
+        'allow_single_hr_maker_checker_bypass',
     ];
 
     protected $attributes = [
@@ -27,6 +28,7 @@ class CompanySetting extends Model
             'pay_day' => 'integer',
             'late_tolerance_minutes' => 'integer',
             'work_days_per_week' => 'integer',
+            'allow_single_hr_maker_checker_bypass' => 'boolean',
         ];
     }
 

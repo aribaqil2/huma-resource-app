@@ -15,7 +15,11 @@ class PayrollPeriod extends Model
     public const STATUS_APPROVED = 'approved';
     public const STATUS_PAID = 'paid';
 
-    protected $fillable = ['year', 'month', 'pay_date', 'status', 'notes'];
+    protected $fillable = [
+        'year', 'month', 'pay_date', 'status', 'notes',
+        'created_by', 'generated_by', 'approved_by', 'approved_at',
+        'paid_by', 'paid_at',
+    ];
 
     protected function casts(): array
     {
@@ -23,12 +27,34 @@ class PayrollPeriod extends Model
             'year' => 'integer',
             'month' => 'integer',
             'pay_date' => 'date',
+            'approved_at' => 'datetime',
+            'paid_at' => 'datetime',
         ];
     }
 
     public function payrolls()
     {
         return $this->hasMany(Payroll::class);
+    }
+
+    public function creator()
+    {
+        return $this->belongsTo(Employee::class, 'created_by');
+    }
+
+    public function generator()
+    {
+        return $this->belongsTo(Employee::class, 'generated_by');
+    }
+
+    public function approver()
+    {
+        return $this->belongsTo(Employee::class, 'approved_by');
+    }
+
+    public function payer()
+    {
+        return $this->belongsTo(Employee::class, 'paid_by');
     }
 
     public function label(): string

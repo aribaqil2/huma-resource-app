@@ -38,6 +38,7 @@ class CompanySettingController extends Controller
             'work_end_time' => 'required|date_format:H:i|after:work_start_time',
             'late_tolerance_minutes' => 'required|integer|min:0|max:120',
             'work_days_per_week' => 'required|integer|in:5,6',
+            'allow_single_hr_maker_checker_bypass' => 'nullable|boolean',
         ]);
 
         $company = CompanySetting::current();
@@ -50,6 +51,10 @@ class CompanySettingController extends Controller
             $validated['logo_path'] = $request->file('logo')->store('company', 'public');
         }
 
+        // Checkbox tidak terkirim berarti mati; perubahan tercatat
+        // audit lewat logModelChange di bawah.
+        $validated['allow_single_hr_maker_checker_bypass'] =
+            $request->boolean('allow_single_hr_maker_checker_bypass');
         $validated['jkk_rate'] = $validated['jkk_rate_percent'] / 100;
         unset($validated['logo'], $validated['jkk_rate_percent']);
 

@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\BonusController;
+use App\Http\Controllers\EmployeeLoanController;
 use App\Http\Controllers\AuditLogController;
 use App\Http\Controllers\CompanySettingController;
 use App\Http\Controllers\DashboardController;
@@ -14,6 +16,10 @@ use App\Http\Controllers\OrganizationController;
 use App\Http\Controllers\OvertimeRequestController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PayrollPeriodController;
+use App\Http\Controllers\PayrollReportController;
+use App\Http\Controllers\PayslipDeliveryController;
+use App\Http\Controllers\TaxCertificateController;
+use App\Http\Controllers\ThrPaymentController;
 use App\Http\Controllers\PresenceController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RoleController;
@@ -102,6 +108,74 @@ Route::middleware('auth')->group(function () use ($allRoles, $hrOnly) {
         ->name('company-settings.edit')->middleware($hrOnly);
     Route::put('/company-settings', [CompanySettingController::class, 'update'])
         ->name('company-settings.update')->middleware($hrOnly);
+
+    // THR: HR mengelola; slip THR HR/pemilik (diperiksa controller).
+    Route::resource('/thr-payments', ThrPaymentController::class)
+        ->only(['index', 'create', 'store', 'show'])
+        ->parameters(['thr-payments' => 'thrPayment'])->middleware($hrOnly);
+    Route::post('/thr-payments/{thrPayment}/generate', [ThrPaymentController::class, 'generate'])
+        ->name('thr-payments.generate')->middleware($hrOnly);
+    Route::post('/thr-payments/{thrPayment}/approve', [ThrPaymentController::class, 'approve'])
+        ->name('thr-payments.approve')->middleware($hrOnly);
+    Route::get('/thr-payments/{thrPayment}/items/{item}/slip', [ThrPaymentController::class, 'slip'])
+        ->name('thr-payments.slip')->middleware($allRoles);
+
+    // Bonus: HR membuat/menyetujui, karyawan melihat bonusnya sendiri.
+    Route::resource('/bonuses', BonusController::class)
+        ->only(['index', 'create', 'store'])->middleware($allRoles);
+    Route::post('/bonuses/{bonus}/approve', [BonusController::class, 'approve'])
+        ->name('bonuses.approve')->middleware($hrOnly);
+    Route::post('/bonuses/{bonus}/reject', [BonusController::class, 'reject'])
+        ->name('bonuses.reject')->middleware($hrOnly);
+
+    // Kasbon: pengajuan karyawan, approval atasan lalu HR.
+    Route::resource('/loans', EmployeeLoanController::class)
+        ->only(['index', 'create', 'store', 'show'])->middleware($allRoles);
+    Route::post('/loans/{loan}/approve', [EmployeeLoanController::class, 'approve'])
+        ->name('loans.approve')->middleware($allRoles);
+    Route::post('/loans/{loan}/reject', [EmployeeLoanController::class, 'reject'])
+        ->name('loans.reject')->middleware($allRoles);
+    Route::post('/loans/{loan}/cancel', [EmployeeLoanController::class, 'cancel'])
+        ->name('loans.cancel')->middleware($allRoles);
+    Route::post('/loans/{loan}/payoff', [EmployeeLoanController::class, 'payoff'])
+        ->name('loans.payoff')->middleware($hrOnly);
+
+    // Laporan payroll, rekap BPJS/PPh 21, ekspor transfer bank: HR.
+    Route::get('/payroll-reports', [PayrollReportController::class, 'index'])
+        ->name('payroll-reports.index')->middleware($hrOnly);
+    Route::get('/payroll-reports/bpjs', [PayrollReportController::class, 'bpjs'])
+        ->name('payroll-reports.bpjs')->middleware($hrOnly);
+    Route::get('/payroll-reports/pph21', [PayrollReportController::class, 'incomeTax'])
+        ->name('payroll-reports.pph21')->middleware($hrOnly);
+    Route::get('/payroll-reports/pph21/csv', [PayrollReportController::class, 'incomeTaxCsv'])
+        ->name('payroll-reports.pph21-csv')->middleware($hrOnly);
+    Route::get('/payroll-reports/{payrollPeriod}', [PayrollReportController::class, 'show'])
+        ->name('payroll-reports.show')->middleware($hrOnly);
+    Route::get('/payroll-reports/{payrollPeriod}/csv', [PayrollReportController::class, 'periodCsv'])
+        ->name('payroll-reports.csv')->middleware($hrOnly);
+    Route::get('/payroll-reports/{payrollPeriod}/bank-export', [PayrollReportController::class, 'bankExport'])
+        ->name('payroll-reports.bank-export')->middleware($hrOnly);
+    Route::get('/payroll-reports/{payrollPeriod}/bpjs-csv', [PayrollReportController::class, 'bpjsCsv'])
+        ->name('payroll-reports.bpjs-csv')->middleware($hrOnly);
+
+    // Bukti potong tahunan: HR/pemilik; data manual sebelum aplikasi HR.
+    Route::get('/tax-certificates', [TaxCertificateController::class, 'index'])
+        ->name('tax-certificates.index')->middleware($allRoles);
+    Route::get('/tax-certificates/{employee}/{year}', [TaxCertificateController::class, 'show'])
+        ->name('tax-certificates.show')->middleware($allRoles)
+        ->whereNumber('year');
+    Route::post('/tax-certificates/prior-data', [TaxCertificateController::class, 'storePriorData'])
+        ->name('tax-certificates.prior-data')->middleware($hrOnly);
+
+    // Kirim pemberitahuan slip gaji: HR, per karyawan/per periode.
+    Route::post('/payrolls/{payroll}/send-email', [PayslipDeliveryController::class, 'sendEmail'])
+        ->name('payrolls.send-email')->middleware($hrOnly);
+    Route::post('/payrolls/{payroll}/send-whatsapp', [PayslipDeliveryController::class, 'sendWhatsapp'])
+        ->name('payrolls.send-whatsapp')->middleware($hrOnly);
+    Route::post('/payroll-periods/{payrollPeriod}/send-slips-email', [PayslipDeliveryController::class, 'sendPeriodEmail'])
+        ->name('payroll-periods.send-slips-email')->middleware($hrOnly);
+    Route::post('/payroll-periods/{payrollPeriod}/send-slips-whatsapp', [PayslipDeliveryController::class, 'sendPeriodWhatsapp'])
+        ->name('payroll-periods.send-slips-whatsapp')->middleware($hrOnly);
 
     // Overtime: approve/reject berjenjang (atasan lalu HR), otorisasi
     // tahap diperiksa ApprovalService.
