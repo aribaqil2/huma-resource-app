@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -19,11 +20,14 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->boolean('is_active')->default(true);
-        });
+        if (! Schema::hasColumn('users', 'is_active')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->boolean('is_active')->default(true);
+            });
+        }
 
-        Schema::create('job_openings', function (Blueprint $table) {
+        if (! Schema::hasTable('job_openings')) {
+            Schema::create('job_openings', function (Blueprint $table) {
             $table->id();
             $table->string('title');
             $table->foreignId('department_id')->constrained('departments');
@@ -47,9 +51,11 @@ return new class extends Migration
             $table->softDeletes();
             $table->index(['status', 'closing_date']);
             $table->index(['department_id', 'status']);
-        });
+            });
+        }
 
-        Schema::create('job_applications', function (Blueprint $table) {
+        if (! Schema::hasTable('job_applications')) {
+            Schema::create('job_applications', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_opening_id')->constrained('job_openings')
                 ->cascadeOnDelete();
@@ -75,9 +81,11 @@ return new class extends Migration
             $table->timestamps();
             $table->unique(['job_opening_id', 'email']);
             $table->index(['stage', 'created_at']);
-        });
+            });
+        }
 
-        Schema::create('application_stage_histories', function (Blueprint $table) {
+        if (! Schema::hasTable('application_stage_histories')) {
+            Schema::create('application_stage_histories', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_application_id')->constrained('job_applications')
                 ->cascadeOnDelete();
@@ -88,9 +96,11 @@ return new class extends Migration
             $table->text('note')->nullable();
             $table->timestamps();
             $table->index(['job_application_id', 'created_at']);
-        });
+            });
+        }
 
-        Schema::create('application_notes', function (Blueprint $table) {
+        if (! Schema::hasTable('application_notes')) {
+            Schema::create('application_notes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_application_id')->constrained('job_applications')
                 ->cascadeOnDelete();
@@ -99,9 +109,11 @@ return new class extends Migration
             $table->text('body');
             $table->timestamps();
             $table->index(['job_application_id', 'created_at']);
-        });
+            });
+        }
 
-        Schema::create('interviews', function (Blueprint $table) {
+        if (! Schema::hasTable('interviews')) {
+            Schema::create('interviews', function (Blueprint $table) {
             $table->id();
             $table->foreignId('job_application_id')->constrained('job_applications')
                 ->cascadeOnDelete();
@@ -118,9 +130,11 @@ return new class extends Migration
                 ->constrained('employees')->nullOnDelete();
             $table->timestamps();
             $table->index(['job_application_id', 'scheduled_at']);
-        });
+            });
+        }
 
-        Schema::create('onboarding_templates', function (Blueprint $table) {
+        if (! Schema::hasTable('onboarding_templates')) {
+            Schema::create('onboarding_templates', function (Blueprint $table) {
             $table->id();
             // onboarding|offboarding
             $table->string('type')->default('onboarding');
@@ -133,9 +147,11 @@ return new class extends Migration
             $table->timestamps();
             $table->unique(['type', 'title']);
             $table->index(['type', 'is_active', 'sort_order']);
-        });
+            });
+        }
 
-        Schema::create('onboarding_checklists', function (Blueprint $table) {
+        if (! Schema::hasTable('onboarding_checklists')) {
+            Schema::create('onboarding_checklists', function (Blueprint $table) {
             $table->id();
             $table->foreignId('employee_id')->constrained('employees')
                 ->cascadeOnDelete();
@@ -150,9 +166,11 @@ return new class extends Migration
             $table->timestamps();
             $table->index(['employee_id', 'type']);
             $table->index(['type', 'status']);
-        });
+            });
+        }
 
-        Schema::create('onboarding_checklist_items', function (Blueprint $table) {
+        if (! Schema::hasTable('onboarding_checklist_items')) {
+            Schema::create('onboarding_checklist_items', function (Blueprint $table) {
             $table->id();
             $table->foreignId('onboarding_checklist_id')
                 ->constrained('onboarding_checklists')->cascadeOnDelete();
@@ -170,8 +188,25 @@ return new class extends Migration
                 ->constrained('employees')->nullOnDelete();
             $table->text('notes')->nullable();
             $table->timestamps();
-            $table->index(['onboarding_checklist_id', 'sort_order']);
-        });
+            $table->index(['onboarding_checklist_id', 'sort_order'], 'oci_checklist_sort_idx');
+            });
+        }
+        // Pemulihan bila migrasi pernah gagal di MySQL karena nama index
+        // bawaan terlalu panjang: tabelnya sudah ada, index-nya belum.
+        if (DB::connection()->getDriverName() === 'mysql') {
+            $indexExists = DB::table('information_schema.statistics')
+                ->where('table_schema', DB::connection()->getDatabaseName())
+                ->where('table_name', 'onboarding_checklist_items')
+                ->where('index_name', 'oci_checklist_sort_idx')
+                ->exists();
+
+            if (! $indexExists) {
+                Schema::table('onboarding_checklist_items', function (Blueprint $table) {
+                    $table->index(['onboarding_checklist_id', 'sort_order'], 'oci_checklist_sort_idx');
+                });
+            }
+        }
+
     }
 
     public function down(): void
