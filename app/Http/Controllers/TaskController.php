@@ -2,85 +2,229 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Task;
 use App\Models\Employee;
-use Illuminate\Support\Facades\Validator;
+use App\Models\Task;
+use App\Models\TaskSubmission;
+use App\Services\TaskWorkflowService;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
+    public function __construct(private readonly TaskWorkflowService $workflow) {}
+
     public function index()
     {
-        if(session('role') == 'HR') {
-            $tasks = Task::all();
-        } else {
-            $tasks = Task::where('assigned_to', session('employee_id'))->get();
+        $query = Task::with(['employee', 'creator'])->latest();
+
+        if (! $this->isHr()) {
+            $employeeId = $this->employeeId();
+            $query->where(fn ($q) => $q
+                ->where('assigned_to', $employeeId)
+                ->orWhere('created_by', $employeeId));
         }
 
-        return view('tasks.index', compact('tasks'));
+        return view('tasks.index', ['tasks' => $query->get()]);
     }
 
-    public function create(){
-        $employees = Employee::all();
-        return view('tasks.create', compact('employees'));
+    public function create()
+    {
+        return view('tasks.create', ['employees' => Employee::all()]);
     }
 
-    public function store(Request $request){
-        $validatedData = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'assigned_to' => 'required|exists:employees,id',
-            'due_date' => 'required|date',
-            'status' => 'required|string|in:done,pending,on progress',
+    public function store(Request $request)
+    {
+        $validated = $this->validatedTaskData($request);
+
+        Task::create(array_merge($validated, [
+            'created_by' => $this->employeeId(),
+            'started_at' => $validated['status'] === Task::STATUS_ON_PROGRESS ? now() : null,
+        ]));
+
+        return redirect()->route('tasks.index')->with('success', 'Tugas berhasil dibuat.');
+    }
+
+    public function show(Task $task)
+    {
+        $this->authorizeVisible($task);
+
+        $task->load(['employee', 'creator', 'submissions.submitter', 'submissions.reviewer']);
+
+        return view('tasks.show', [
+            'task' => $task,
+            'canStart' => $this->isAssignee($task)
+                && in_array($task->status, [Task::STATUS_PENDING, Task::STATUS_REVISION], true),
+            'canSubmit' => $this->isAssignee($task)
+                && in_array($task->status, [Task::STATUS_PENDING, Task::STATUS_ON_PROGRESS, Task::STATUS_REVISION], true),
+            'canReview' => $this->canReview($task),
+            'canManage' => $task->isManageableBy($this->employeeId(), $this->isHr()),
         ]);
-
-        //jika berhasil maka akan menyimpan data ke database
-        Task::create($validatedData);
-
-        return redirect()->route('tasks.index')->with('success', 'Task created successfully.');
     }
 
-    public function show(Task $task){
-        return view('tasks.show', compact('task'));
+    public function edit(Task $task)
+    {
+        abort_unless($task->isManageableBy($this->employeeId(), $this->isHr()), 403);
+
+        return view('tasks.edit', ['task' => $task, 'employees' => Employee::all()]);
     }
 
-    public function edit(Task $task){
-        $employees = Employee::all();
-        return view('tasks.edit', compact('task', 'employees'));
+    public function update(Request $request, Task $task)
+    {
+        abort_unless($task->isManageableBy($this->employeeId(), $this->isHr()), 403);
+
+        $validated = $this->validatedTaskData($request);
+
+        // Status hasil alur submit/review tidak diubah lewat form edit;
+        // form hanya boleh menggerakkan pending <-> on_progress.
+        if (! in_array($task->status, [Task::STATUS_PENDING, Task::STATUS_ON_PROGRESS], true)) {
+            unset($validated['status']);
+        } elseif ($validated['status'] === Task::STATUS_ON_PROGRESS && $task->started_at === null) {
+            $validated['started_at'] = now();
+        }
+
+        $task->update($validated);
+
+        return redirect()->route('tasks.index')->with('success', 'Tugas berhasil diperbarui.');
     }
 
-    public function update(Request $request, Task $task){
-        $validatedData = $request->validate([
-            'title' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'assigned_to' => 'required|exists:employees,id',
-            'due_date' => 'required|date',
-            'status' => 'required|string|in:done,pending,on progress',
-        ]);
+    public function destroy(Task $task)
+    {
+        abort_unless($task->isManageableBy($this->employeeId(), $this->isHr()), 403);
 
-        //jika berhasil maka akan menyimpan data ke database
-        $task->update($validatedData);
-
-        return redirect()->route('tasks.index')->with('success', 'Task updated successfully.');
-    }
-    public function done(int $id){
-        $task = Task::find($id);
-        $task->update(['status' => 'done']);
-
-        return redirect()->route('tasks.index')->with('success', 'Task marked as done.');
-    }
-
-    public function pending(int $id){
-        $task = Task::find($id);
-        $task->update(['status' => 'pending']);
-
-        return redirect()->route('tasks.index')->with('success', 'Task marked as pending.');
-    }
-
-    public function destroy(Task $task){
         $task->delete();
 
-        return redirect()->route('tasks.index')->with('success', 'Task deleted successfully.');
+        return redirect()->route('tasks.index')->with('success', 'Tugas berhasil dihapus.');
     }
 
+    public function start(Task $task)
+    {
+        abort_unless($this->isAssignee($task), 403);
+
+        $this->workflow->start($task);
+
+        return redirect()->route('tasks.show', $task)->with('success', 'Tugas mulai dikerjakan.');
+    }
+
+    public function submit(Request $request, Task $task)
+    {
+        abort_unless($this->isAssignee($task), 403);
+
+        $validated = $request->validate([
+            'notes' => ['nullable', 'string', 'max:10000'],
+            'link_url' => ['nullable', 'url', 'max:2048'],
+            'file' => [
+                'nullable', 'file', 'max:10240',
+                'mimes:pdf,doc,docx,xls,xlsx,ppt,pptx,zip,png,jpg,jpeg,txt,csv',
+            ],
+        ]);
+
+        $this->workflow->submit(
+            $task,
+            $this->employeeId(),
+            ['notes' => $validated['notes'] ?? null, 'link_url' => $validated['link_url'] ?? null],
+            $request->file('file')
+        );
+
+        return redirect()->route('tasks.show', $task)->with(
+            'success',
+            $task->fresh()->status === Task::STATUS_DONE
+                ? 'Hasil tugas terkirim dan tugas selesai.'
+                : 'Hasil tugas terkirim dan menunggu review.'
+        );
+    }
+
+    public function review(Request $request, Task $task)
+    {
+        abort_unless($this->canReview($task), 403);
+
+        $validated = $request->validate([
+            'action' => ['required', Rule::in(['approve', 'revision'])],
+            'review_comment' => [
+                Rule::requiredIf(fn () => $request->input('action') === 'revision'),
+                'nullable', 'string', 'max:10000',
+            ],
+        ]);
+
+        $this->workflow->review(
+            $task,
+            $this->employeeId(),
+            $validated['action'],
+            $validated['review_comment'] ?? null
+        );
+
+        return redirect()->route('tasks.show', $task)->with(
+            'success',
+            $validated['action'] === 'approve'
+                ? 'Hasil tugas disetujui. Tugas selesai.'
+                : 'Revisi diminta. Penerima tugas dapat mengirim ulang hasil.'
+        );
+    }
+
+    public function downloadSubmission(Task $task, TaskSubmission $submission)
+    {
+        $this->authorizeVisible($task);
+        abort_unless($submission->task_id === $task->id, 404);
+
+        return $this->workflow->download($submission);
+    }
+
+    private function validatedTaskData(Request $request): array
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'assigned_to' => ['required', 'exists:employees,id'],
+            'due_date' => ['required', 'date'],
+            'status' => ['nullable', Rule::in([Task::STATUS_PENDING, Task::STATUS_ON_PROGRESS])],
+            'priority' => ['nullable', Rule::in(Task::PRIORITIES)],
+            'submission_type' => ['nullable', Rule::in(Task::SUBMISSION_TYPES)],
+            'submission_instruction' => ['nullable', 'string', 'max:5000'],
+            'requires_review' => ['nullable', 'boolean'],
+        ]);
+
+        return array_merge([
+            'status' => Task::STATUS_PENDING,
+            'priority' => 'medium',
+            'submission_type' => 'file_or_link',
+            'requires_review' => true,
+        ], $validated, [
+            'requires_review' => $request->boolean('requires_review', true),
+        ]);
+    }
+
+    private function authorizeVisible(Task $task): void
+    {
+        abort_unless($task->isVisibleTo($this->employeeId(), $this->isHr()), 403);
+    }
+
+    private function isAssignee(Task $task): bool
+    {
+        return $this->employeeId() !== null && $this->employeeId() === $task->assigned_to;
+    }
+
+    /**
+     * Review hanya oleh pembuat tugas atau HR, dan tidak pernah oleh
+     * penerima tugas sendiri (tanpa self-review, termasuk bila ia HR).
+     * Bila pembuat = penerima, HR lain yang harus mereview.
+     */
+    private function canReview(Task $task): bool
+    {
+        if ($task->status !== Task::STATUS_SUBMITTED || $this->isAssignee($task)) {
+            return false;
+        }
+
+        return $this->isHr() || $this->employeeId() === $task->created_by;
+    }
+
+    private function employeeId(): ?int
+    {
+        $id = session('employee_id');
+
+        return $id === null ? null : (int) $id;
+    }
+
+    private function isHr(): bool
+    {
+        return session('role') === 'HR';
+    }
 }

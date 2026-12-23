@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\LeaveRequest;
 use App\Models\Employee;
+use App\Models\LeaveRequest;
+use Illuminate\Http\Request;
 
 class LeaveRequestController extends Controller
 {
@@ -22,51 +22,62 @@ class LeaveRequestController extends Controller
     public function create()
     {
         $employees = Employee::all();
+
         return view('leave-requests.create', compact('employees'));
     }
 
     public function store(Request $request)
     {
         if (session('role') == 'HR') {
-            $request->validate([
-                'employee_id' => 'required',
+            $validated = $request->validate([
+                'employee_id' => 'required|exists:employees,id',
                 'leave_type' => 'required|string',
                 'start_date' => 'required|date',
                 'end_date' => 'required|date',
             ]);
-            $request->merge(['status' => 'pending']); // Set default status to 'pending'
-            LeaveRequest::create($request->all());
+
+            LeaveRequest::create(array_merge($validated, ['status' => 'pending']));
         } else {
-            LeaveRequest::create([
-                'employee_id' => session('employee_id'),
-                'leave_type' => $request->leave_type,
-                'start_date' => $request->start_date,
-                'end_date' => $request->end_date,
-                'status' => 'pending',
+            $validated = $request->validate([
+                'leave_type' => 'required|string',
+                'start_date' => 'required|date',
+                'end_date' => 'required|date',
             ]);
+
+            LeaveRequest::create(array_merge($validated, [
+                'employee_id' => session('employee_id'),
+                'status' => 'pending',
+            ]));
         }
-
-
 
         return redirect()->route('leave-requests.index')->with('success', 'Leave request created successfully.');
     }
 
     public function edit(LeaveRequest $leaveRequest)
     {
+        $this->authorizeOwnerOrHr($leaveRequest);
         $employees = Employee::all();
+
         return view('leave-requests.edit', compact('leaveRequest', 'employees'));
     }
 
     public function update(Request $request, LeaveRequest $leaveRequest)
     {
-        $request->validate([
-            'employee_id' => 'required',
+        $this->authorizeOwnerOrHr($leaveRequest);
+
+        $validated = $request->validate([
+            'employee_id' => 'required|exists:employees,id',
             'leave_type' => 'required|string',
             'start_date' => 'required|date',
             'end_date' => 'required|date',
         ]);
 
-        $leaveRequest->update($request->all());
+        // Karyawan biasa tidak bisa memindahkan pengajuan cutinya ke orang lain.
+        if (session('role') != 'HR') {
+            $validated['employee_id'] = session('employee_id');
+        }
+
+        $leaveRequest->update($validated);
 
         return redirect()->route('leave-requests.index')->with('success', 'Leave request updated successfully.');
     }
@@ -89,8 +100,17 @@ class LeaveRequestController extends Controller
 
     public function destroy(LeaveRequest $leaveRequest)
     {
+        $this->authorizeOwnerOrHr($leaveRequest);
         $leaveRequest->delete();
 
         return redirect()->route('leave-requests.index')->with('success', 'Leave request deleted successfully.');
+    }
+
+    private function authorizeOwnerOrHr(LeaveRequest $leaveRequest): void
+    {
+        abort_unless(
+            session('role') === 'HR' || (int) session('employee_id') === $leaveRequest->employee_id,
+            403
+        );
     }
 }

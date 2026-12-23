@@ -18,7 +18,7 @@
                     <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
                         <ol class="breadcrumb">
                             <li class="breadcrumb-item"><a href="/">Dashboard</a></li>
-                            <li class="breadcrumb-item " aria-current="page">Tasks</li>
+                            <li class="breadcrumb-item" aria-current="page">Tasks</li>
                             <li class="breadcrumb-item active" aria-current="page">New</li>
                         </ol>
                     </nav>
@@ -28,70 +28,23 @@
         <section class="section">
             <div class="card">
                 <div class="card-header">
-                    <h5 class="card-title">
-                        Create
-                    </h5>
+                    <h5 class="card-title">Create</h5>
                 </div>
                 <div class="card-body">
-                    @if(session('success'))
-                        <div class="alert alert-success">
-                            {{ session('success') }}
-                        </div>
+
+                    @if (session('success'))
+                        <div class="alert alert-success">{{ session('success') }}</div>
                     @endif
 
-                    <form action="{{ Route('tasks.store') }}" method="POST">
+                    <form action="{{ route('tasks.store') }}" method="POST">
                         @csrf
-                        <div class="mb-3">
-                            <label for="title" class="form-label">Title</label>
-                            <input type="text" class="form-control" id="title" name="title" required>
-                            @error('title')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                        <div class="mb-3">
-                            <label for="assigned_to" class="form-label">Employee</label>
-                            <select class="form-select @error('assigned_to') is-invalid @enderror" id="assigned_to" name="assigned_to" required>
-                                <option value="">Select Employee</option>
-                                @foreach($employees as $employee)
-                                    <option value="{{ $employee->id }}">
-                                        {{ $employee->fullname }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            @error('assigned_to')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                        <div class="mb-3">
-                            <label for="due_date" class="form-label">Due Date</label>
-                            <input type="date" class="form-control @error('due_date') is-invalid @enderror" id="due_date" value="{{ old('due_date') }}" name="due_date" required>
-                            @error('due_date')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                        <div class="mb-3">
-                            <label for="status" class="form-label">Status</label>
-                            <select class="form-select @error('status') is-invalid @enderror" id="status" name="status" required>
-                                <option value="pending">Pending</option>
-                                <option value="on progress">On Progress</option>
-                            </select>
-                            @error('status')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                        <div class="mb-3">
-                            <label for="description" class="form-label">Description</label>
-                            <textarea class="form-control @error('description') is-invalid @enderror" id="description" name="description" rows="3" required></textarea>
-                            @error('description')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-                        <button type="submit" class="btn btn-primary">Create Task</button>
-                        <a href="{{ Route('tasks.index') }}" class="btn btn-secondary">Cancel</a>
-                    </form> 
+                        @include('tasks._form')
+                        <button type="submit" class="btn btn-primary">Buat Tugas</button>
+                        <a href="{{ route('tasks.index') }}" class="btn btn-secondary">Batal</a>
+                    </form>
+
                 </div>
             </div>
-
         </section>
     </div>
 @endsection

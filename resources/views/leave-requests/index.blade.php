@@ -74,11 +74,15 @@
                                     <td>
                                         @if (session('role') == 'HR')
                                             @if ($LeaveRequest->status == 'pending' || $LeaveRequest->status == 'reject')
-                                                <a
-                                                    href="{{ route('leave-requests.confirm', $LeaveRequest->id) }}"class="btn btn-success btn-sm">Confirm</a>
+                                                <form action="{{ route('leave-requests.confirm', $LeaveRequest->id) }}" method="POST" style="display: inline">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-success btn-sm">Confirm</button>
+                                                </form>
                                             @else
-                                                <a
-                                                    href="{{ route('leave-requests.reject', $LeaveRequest->id) }}"class="btn btn-secondary btn-sm">Reject</a>
+                                                <form action="{{ route('leave-requests.reject', $LeaveRequest->id) }}" method="POST" style="display: inline">
+                                                    @csrf
+                                                    <button type="submit" class="btn btn-secondary btn-sm">Reject</button>
+                                                </form>
                                             @endif
                                             <a
                                                 href="{{ route('leave-requests.edit', $LeaveRequest->id) }}"class="btn btn-warning btn-sm">Edit</a>

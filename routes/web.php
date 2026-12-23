@@ -53,13 +53,19 @@ Route::middleware('auth')->group(function () {
 
     //handle leave-request
     Route::resource('/leave-requests', LeaveRequestController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
-    Route::get('/leave-requests/confirm/{id}', [LeaveRequestController::class, 'confirm'])->name('leave-requests.confirm')->middleware(['role:HR']);
-    Route::get('/leave-requests/reject/{id}', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject')->middleware(['role:HR']);
+    Route::post('/leave-requests/confirm/{id}', [LeaveRequestController::class, 'confirm'])->name('leave-requests.confirm')->middleware(['role:HR']);
+    Route::post('/leave-requests/reject/{id}', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject')->middleware(['role:HR']);
 
     //Hande tasks
     Route::resource('/tasks', TaskController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
-    Route::get('/tasks/done/{id}', [TaskController::class, 'done'])->name('tasks.done')->middleware(['role:HR,Developer,Manager,Data Entry']);
-    Route::get('/tasks/pending/{id}', [TaskController::class, 'pending'])->name('tasks.pending')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::post('/tasks/{task}/start', [TaskController::class, 'start'])
+        ->name('tasks.start')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::post('/tasks/{task}/submit', [TaskController::class, 'submit'])
+        ->name('tasks.submit')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::post('/tasks/{task}/review', [TaskController::class, 'review'])
+        ->name('tasks.review')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::get('/tasks/{task}/submissions/{submission}/download', [TaskController::class, 'downloadSubmission'])
+        ->name('tasks.submissions.download')->middleware(['role:HR,Developer,Manager,Data Entry']);
 });
 
 Route::middleware('auth')->group(function () {
