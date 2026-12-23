@@ -43,6 +43,70 @@
                 <a href="{{ route('approvals.index') }}">kotak Persetujuan</a>.
             </div>
         @endif
+
+        @if (($importantAnnouncements ?? collect())->isNotEmpty())
+            <div class="alert alert-danger">
+                <strong>Pengumuman penting belum dibaca:</strong>
+                <ul class="mb-0">
+                    @foreach ($importantAnnouncements as $announcement)
+                        <li><a href="{{ route('announcements.show', $announcement) }}">{{ $announcement->title }}</a></li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+        @if (($overdueAssets ?? collect())->isNotEmpty())
+            <div class="alert alert-warning">
+                <strong>Aset belum kembali melewati tanggal rencana ({{ $overdueAssets->count() }}):</strong>
+                <ul class="mb-0">
+                    @foreach ($overdueAssets as $assignment)
+                        <li>{{ $assignment->asset?->code }} {{ $assignment->asset?->name }} — {{ $assignment->employee?->fullname }},
+                            rencana kembali {{ $assignment->due_at?->format('d-m-Y') }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+        <div class="row">
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Karyawan Aktif</h6>
+                <h6 class="font-extrabold mb-0">{{ $activeEmployees ?? 0 }}</h6>
+            </div></div></div>
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Presensi Hari Ini</h6>
+                <h6 class="font-extrabold mb-0">{{ $presenceToday ?? 0 }}</h6>
+            </div></div></div>
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Task Saya Belum Selesai</h6>
+                <h6 class="font-extrabold mb-0">{{ $myOpenTasks ?? 0 }}</h6>
+            </div></div></div>
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Sisa Saldo Cuti</h6>
+                <h6 class="font-extrabold mb-0">{{ $leaveBalance['remaining'] ?? '-' }} hari</h6>
+            </div></div></div>
+            @if (($teamCount ?? 0) > 0)
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Anggota Tim Saya</h6>
+                <h6 class="font-extrabold mb-0">{{ $teamCount }}</h6>
+            </div></div></div>
+            @endif
+            @if ($lastPayslip ?? null)
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Slip Terakhir Saya</h6>
+                <h6 class="font-extrabold mb-0">Rp{{ number_format($lastPayslip->net_salary, 0, ',', '.') }}</h6>
+            </div></div></div>
+            @endif
+            @if (($myAssets ?? collect())->isNotEmpty())
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Aset Pinjaman Saya</h6>
+                <h6 class="font-extrabold mb-0">{{ $myAssets->count() }}</h6>
+            </div></div></div>
+            @endif
+            @if (session('role') === 'HR' && ($lastPeriod ?? null))
+            <div class="col-6 col-lg-3 col-md-6"><div class="card"><div class="card-body">
+                <h6 class="text-muted font-semibold">Total Payroll {{ $lastPeriod->label() }}</h6>
+                <h6 class="font-extrabold mb-0">Rp{{ number_format($lastPeriodNetTotal ?? 0, 0, ',', '.') }}</h6>
+            </div></div></div>
+            @endif
+        </div>
         <div class="row">
             <div class="col-6 col-lg-3 col-md-6">
                 <div class="card">

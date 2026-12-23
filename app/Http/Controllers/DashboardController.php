@@ -7,14 +7,23 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Payroll;
 use App\Models\Presence;
+use App\Models\PayrollPeriod;
 use App\Models\Task;
+use App\Services\AnnouncementService;
+use App\Services\AssetService;
+use App\Services\LeaveService;
 use App\Services\ApprovalService;
 
 class DashboardController extends Controller
 {
     use CurrentEmployee;
 
-    public function index(ApprovalService $approvals)
+    public function index(
+        ApprovalService $approvals,
+        AnnouncementService $announcements,
+        AssetService $assets,
+        LeaveService $leave,
+    )
     {
         $employee = Employee::count();
         $department = Department::count();
@@ -58,13 +67,43 @@ class DashboardController extends Controller
                 ->get();
         }
 
-        $pendingApprovals = $this->currentEmployee()
-            ? $approvals->pendingCountFor($this->currentEmployee())
-            : 0;
+        $me = $this->currentEmployee();
+        $pendingApprovals = $me ? $approvals->pendingCountFor($me) : 0;
+
+        // Fase 5: ringkasan per peran. Data gaji orang lain tidak
+        // pernah masuk dashboard non-HR; total payroll hanya HR.
+        $importantAnnouncements = $me
+            ? $announcements->unreadFor($me)
+                ->where(fn ($q) => $q->where('pinned', true)
+                    ->orWhere('category', 'darurat'))
+                ->latest('publish_at')->limit(5)->get()
+            : collect();
+        $myOpenTasks = $me ? Task::where('assigned_to', $me->id)
+            ->where('status', '!=', Task::STATUS_DONE)->count() : 0;
+        $leaveBalance = $me ? $leave->balance($me) : null;
+        $lastPayslip = $me ? Payroll::where('employee_id', $me->id)
+            ->latest('pay_date')->first() : null;
+        $myAssets = $me ? $assets->myAssets($me) : collect();
+        $teamCount = $me && ! $this->isHr() ? count($me->teamMemberIds()) : 0;
+        $overdueAssets = $this->isHr() ? $assets->overdueAssignments() : collect();
+        $activeEmployees = Employee::working()->count();
+        $presenceToday = Presence::whereDate('date', now()->toDateString())
+            ->whereIn('status', [Presence::STATUS_PRESENT, Presence::STATUS_LATE])
+            ->when($presenceIds !== null,
+                fn ($query) => $query->whereIn('employee_id', $presenceIds))
+            ->count();
+        $lastPeriod = $this->isHr()
+            ? PayrollPeriod::latest('year')->latest('month')->first() : null;
+        $lastPeriodNetTotal = $lastPeriod
+            ? (float) $lastPeriod->payrolls()->sum('net_salary') : null;
 
         return view('dashboard.index', compact(
             'employee', 'department', 'payroll', 'presence', 'tasks',
-            'contractWarnings', 'probationWarnings', 'pendingApprovals'
+            'contractWarnings', 'probationWarnings', 'pendingApprovals',
+            'importantAnnouncements', 'myOpenTasks', 'leaveBalance',
+            'lastPayslip', 'myAssets', 'teamCount', 'overdueAssets',
+            'activeEmployees', 'presenceToday', 'lastPeriod',
+            'lastPeriodNetTotal'
         ));
     }
 

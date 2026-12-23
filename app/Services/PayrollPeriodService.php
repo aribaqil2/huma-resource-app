@@ -46,6 +46,8 @@ class PayrollPeriodService
         private LoanService $loanService,
         private AnnualTaxCalculator $annualTaxCalculator,
         private MakerCheckerService $makerChecker,
+        private ReimbursementService $reimbursementService,
+        private NotificationService $notifications,
         private AuditLogger $audit,
     ) {}
 
@@ -150,6 +152,13 @@ class PayrollPeriodService
             $this->thrService->syncPaidForPeriod($period);
             $this->bonusService->syncPaidForPeriod($period);
             $this->loanService->syncPaidForPeriod($period);
+            $this->reimbursementService->markPaidByPayroll($period->id);
+            foreach ($period->payrolls()->pluck('employee_id') as $employeeId) {
+                $this->notifications->notify($employeeId, 'payslip_available',
+                    'Slip gaji tersedia',
+                    'Slip gaji periode '.$period->label().' sudah tersedia.',
+                    '/payrolls');
+            }
         });
     }
 
@@ -184,6 +193,18 @@ class PayrollPeriodService
             [$thrPay, $thrNames] = $this->thrService->claimForPayroll($period, $employee);
             [$bonusPay, $bonusComponents] = $this->bonusService->claimForPayroll($period, $employee);
             $loanDeduction = $this->loanService->claimForPayroll($period, $employee);
+            // Reimbursement approved via payroll (non-pajak): klaim yang
+            // belum terangkut periode lain ikut periode ini sekali saja.
+            $reimbursementClaims = $this->reimbursementService->approvedForPayroll(
+                $employee,
+                Carbon::create($period->year, $period->month, 1),
+                Carbon::create($period->year, $period->month, 1)->endOfMonth(),
+                $period->id,
+            );
+            $reimbursementPay = (float) $reimbursementClaims->sum('amount');
+            foreach ($reimbursementClaims as $claim) {
+                $this->reimbursementService->markIncludedInPayroll($claim, $period->id);
+            }
 
             $calculate = fn (?int $incomeTaxOverride = null, float $taxRefund = 0) => $this->calculator->calculate(
                 basicSalary: (float) $employee->salary,
@@ -200,6 +221,7 @@ class PayrollPeriodService
                 loanDeduction: $loanDeduction,
                 incomeTaxOverride: $incomeTaxOverride,
                 taxRefund: $taxRefund,
+                reimbursementPay: $reimbursementPay,
             );
 
             $annualTax = null;
@@ -257,6 +279,7 @@ class PayrollPeriodService
                     'unpaid_leave_deduction' => $result['unpaid_leave_deduction'],
                     'thr_amount' => $result['thr_pay'],
                     'bonus_amount' => $result['bonus_pay'],
+                    'reimbursement_amount' => $result['reimbursement_pay'],
                     'loan_deduction' => $result['loan_deduction'],
                     'tax_refund' => $result['tax_refund'],
                     'annual_taxable_gross' => $annualTax['annual_taxable_gross'] ?? null,
@@ -375,6 +398,7 @@ class PayrollPeriodService
         }
         $add(PayrollItem::TYPE_EARNING, 'Penghasilan Lain', $result['other_earnings']);
         $add(PayrollItem::TYPE_EARNING, 'Pengembalian Kelebihan PPh 21', $result['tax_refund']);
+        $add(PayrollItem::TYPE_EARNING, 'Penggantian Biaya (Reimbursement)', $result['reimbursement_pay'] ?? 0);
 
         $add(PayrollItem::TYPE_DEDUCTION, 'BPJS Kesehatan (1%)', $result['bpjs']['health_employee']);
         $add(PayrollItem::TYPE_DEDUCTION, 'JHT (2%)', $result['bpjs']['jht_employee']);

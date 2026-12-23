@@ -208,6 +208,42 @@
                                     <span>Audit Log</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('performance*') ? 'active' : '' }}">
+                                <a href="{{ url('/performance') }}" class='sidebar-link'>
+                                    <i class="bi bi-graph-up-arrow"></i>
+                                    <span>Penilaian Kinerja</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('announcements*') ? 'active' : '' }}">
+                                <a href="{{ url('/announcements') }}" class='sidebar-link'>
+                                    <i class="bi bi-megaphone-fill"></i>
+                                    <span>Pengumuman</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('company-documents*') ? 'active' : '' }}">
+                                <a href="{{ url('/company-documents') }}" class='sidebar-link'>
+                                    <i class="bi bi-file-earmark-text-fill"></i>
+                                    <span>Dokumen SOP</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('assets*') ? 'active' : '' }}">
+                                <a href="{{ url('/assets') }}" class='sidebar-link'>
+                                    <i class="bi bi-box-seam-fill"></i>
+                                    <span>Aset</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('reimbursements*') ? 'active' : '' }}">
+                                <a href="{{ url('/reimbursements') }}" class='sidebar-link'>
+                                    <i class="bi bi-wallet2"></i>
+                                    <span>Reimbursement</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('notifications*') ? 'active' : '' }}">
+                                <a href="{{ url('/notifications') }}" class='sidebar-link'>
+                                    <i class="bi bi-bell-fill"></i>
+                                    <span>Notifikasi</span>
+                                </a>
+                            </li>
                         @endif
 
                         @if (in_array(session('role'), ['Manager', 'Data Entry', 'Developer']))
@@ -283,6 +319,42 @@
                                     <span>Bukti Potong Saya</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('performance*') ? 'active' : '' }}">
+                                <a href="{{ url('/performance') }}" class='sidebar-link'>
+                                    <i class="bi bi-graph-up-arrow"></i>
+                                    <span>Penilaian Kinerja</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('announcements*') ? 'active' : '' }}">
+                                <a href="{{ url('/announcements') }}" class='sidebar-link'>
+                                    <i class="bi bi-megaphone-fill"></i>
+                                    <span>Pengumuman</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('company-documents*') ? 'active' : '' }}">
+                                <a href="{{ url('/company-documents') }}" class='sidebar-link'>
+                                    <i class="bi bi-file-earmark-text-fill"></i>
+                                    <span>Dokumen SOP</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('assets*') ? 'active' : '' }}">
+                                <a href="{{ url('/assets/my') }}" class='sidebar-link'>
+                                    <i class="bi bi-box-seam-fill"></i>
+                                    <span>Aset Saya</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('reimbursements*') ? 'active' : '' }}">
+                                <a href="{{ url('/reimbursements') }}" class='sidebar-link'>
+                                    <i class="bi bi-wallet2"></i>
+                                    <span>Reimbursement</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('notifications*') ? 'active' : '' }}">
+                                <a href="{{ url('/notifications') }}" class='sidebar-link'>
+                                    <i class="bi bi-bell-fill"></i>
+                                    <span>Notifikasi</span>
+                                </a>
+                            </li>
                         @endif
 
                         <li class="sidebar-item">
@@ -299,6 +371,25 @@
             </div>
         </div>
         <div id="main">
+            @auth
+                @php
+                    $bellEmployee = auth()->user()->employee ?? null;
+                    $unreadNotifications = $bellEmployee
+                        ? app(\App\Services\NotificationService::class)->unreadCount($bellEmployee)
+                        : 0;
+                @endphp
+                <div class="d-flex justify-content-end px-3 pt-3">
+                    <a href="{{ route('notifications.index') }}" class="btn btn-light position-relative"
+                        title="Notifikasi">
+                        <i class="bi bi-bell-fill"></i>
+                        @if ($unreadNotifications > 0)
+                            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">
+                                {{ $unreadNotifications }}
+                            </span>
+                        @endif
+                    </a>
+                </div>
+            @endauth
             @yield('content')
 
             <footer>

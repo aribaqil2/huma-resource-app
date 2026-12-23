@@ -7,6 +7,7 @@ use App\Models\Employee;
 use App\Models\Task;
 use App\Models\TaskSubmission;
 use App\Services\AuditLogger;
+use App\Services\NotificationService;
 use App\Services\TaskWorkflowService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -18,6 +19,7 @@ class TaskController extends Controller
     public function __construct(
         private readonly TaskWorkflowService $workflow,
         private readonly AuditLogger $audit,
+        private readonly NotificationService $notifications,
     ) {}
 
     public function index()
@@ -45,10 +47,17 @@ class TaskController extends Controller
     {
         $validated = $this->validatedTaskData($request);
 
-        Task::create(array_merge($validated, [
+        $task = Task::create(array_merge($validated, [
             'created_by' => $this->employeeId(),
             'started_at' => $validated['status'] === Task::STATUS_ON_PROGRESS ? now() : null,
         ]));
+
+        if ((int) $task->assigned_to !== (int) $this->employeeId()) {
+            $this->notifications->notify($task->assigned_to, 'task_assigned',
+                'Tugas baru untuk Anda',
+                "Tugas \"{$task->title}\" ditugaskan kepada Anda.",
+                '/tasks/'.$task->id);
+        }
 
         return redirect()->route('tasks.index')->with('success', 'Tugas berhasil dibuat.');
     }
@@ -171,6 +180,14 @@ class TaskController extends Controller
                 'review_comment' => $validated['review_comment'] ?? null],
             $this->currentEmployee(),
         );
+
+        $this->notifications->notify($task->assigned_to,
+            $validated['action'] === 'approve' ? 'task_approved' : 'task_revision',
+            $validated['action'] === 'approve' ? 'Tugas disetujui' : 'Revisi tugas diminta',
+            $validated['action'] === 'approve'
+                ? "Hasil tugas \"{$task->title}\" disetujui dan selesai."
+                : "Hasil tugas \"{$task->title}\" perlu revisi. Lihat catatan reviewer.",
+            '/tasks/'.$task->id);
 
         return redirect()->route('tasks.show', $task)->with(
             'success',

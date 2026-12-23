@@ -1,6 +1,12 @@
 <?php
 
+use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\ApprovalController;
+use App\Http\Controllers\AssetController;
+use App\Http\Controllers\CompanyDocumentController;
+use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PerformanceController;
+use App\Http\Controllers\ReimbursementController;
 use App\Http\Controllers\BonusController;
 use App\Http\Controllers\EmployeeLoanController;
 use App\Http\Controllers\AuditLogController;
@@ -199,6 +205,79 @@ Route::middleware('auth')->group(function () use ($allRoles, $hrOnly) {
         ->name('leave-requests.cancel')->middleware($allRoles);
     Route::get('/leave-requests/{leaveRequest}/attachment', [LeaveRequestController::class, 'downloadAttachment'])
         ->name('leave-requests.download-attachment')->middleware($allRoles);
+
+
+    // Fase 5: penilaian kinerja/KPI. HR mengelola periode & rekap,
+    // atasan menilai bawahan, karyawan self-assessment + acknowledge
+    // (otorisasi rinci di PerformanceService/controller).
+    Route::get('/performance', [PerformanceController::class, 'index'])
+        ->name('performance.index')->middleware($allRoles);
+    Route::post('/performance/periods', [PerformanceController::class, 'storePeriod'])
+        ->name('performance.periods.store')->middleware($hrOnly);
+    Route::post('/performance/periods/{period}/generate', [PerformanceController::class, 'generateReviews'])
+        ->name('performance.periods.generate')->middleware($hrOnly);
+    Route::post('/performance/periods/{period}/close', [PerformanceController::class, 'closePeriod'])
+        ->name('performance.periods.close')->middleware($hrOnly);
+    Route::get('/performance/recap', [PerformanceController::class, 'recap'])
+        ->name('performance.recap')->middleware($hrOnly);
+    Route::get('/performance/recap/export', [PerformanceController::class, 'exportRecap'])
+        ->name('performance.recap.export')->middleware($hrOnly);
+    Route::get('/performance/reviews/{review}', [PerformanceController::class, 'showReview'])
+        ->name('performance.reviews.show')->middleware($allRoles);
+    Route::post('/performance/reviews/{review}/self-assessment', [PerformanceController::class, 'submitSelfAssessment'])
+        ->name('performance.reviews.self-assessment')->middleware($allRoles);
+    Route::post('/performance/reviews/{review}/review', [PerformanceController::class, 'submitReview'])
+        ->name('performance.reviews.review')->middleware($allRoles);
+    Route::post('/performance/reviews/{review}/acknowledge', [PerformanceController::class, 'acknowledge'])
+        ->name('performance.reviews.acknowledge')->middleware($allRoles);
+
+    // Pengumuman perusahaan: HR membuat, karyawan melihat targetnya.
+    Route::resource('/announcements', AnnouncementController::class)
+        ->only(['index', 'create', 'store', 'show', 'destroy'])->middleware($allRoles);
+    Route::post('/announcements/{announcement}/mark-read', [AnnouncementController::class, 'markRead'])
+        ->name('announcements.mark-read')->middleware($allRoles);
+    Route::get('/announcements/{announcement}/attachment', [AnnouncementController::class, 'attachment'])
+        ->name('announcements.attachment')->middleware($allRoles);
+
+    // Dokumen SOP perusahaan: semua karyawan unduh yang aktif, HR kelola.
+    Route::resource('/company-documents', CompanyDocumentController::class)
+        ->only(['index', 'create', 'store'])->middleware($allRoles);
+    Route::get('/company-documents/{document}/download', [CompanyDocumentController::class, 'download'])
+        ->name('company-documents.download')->middleware($allRoles);
+    Route::post('/company-documents/{document}/archive', [CompanyDocumentController::class, 'archive'])
+        ->name('company-documents.archive')->middleware($hrOnly);
+
+    // Inventaris aset: HR mengelola, karyawan melihat pinjamannya.
+    Route::get('/assets/my', [AssetController::class, 'my'])
+        ->name('assets.my')->middleware($allRoles);
+    Route::resource('/assets', AssetController::class)
+        ->except(['destroy'])->middleware($allRoles);
+    Route::post('/assets/{asset}/assign', [AssetController::class, 'assign'])
+        ->name('assets.assign')->middleware($allRoles);
+    Route::post('/asset-assignments/{assignment}/return', [AssetController::class, 'returnAsset'])
+        ->name('assets.return')->middleware($allRoles);
+
+    // Reimbursement: klaim karyawan, approval atasan lalu HR.
+    Route::resource('/reimbursements', ReimbursementController::class)
+        ->only(['index', 'create', 'store', 'show'])->middleware($allRoles);
+    Route::post('/reimbursements/{reimbursement}/approve', [ReimbursementController::class, 'approve'])
+        ->name('reimbursements.approve')->middleware($allRoles);
+    Route::post('/reimbursements/{reimbursement}/reject', [ReimbursementController::class, 'reject'])
+        ->name('reimbursements.reject')->middleware($allRoles);
+    Route::post('/reimbursements/{reimbursement}/cancel', [ReimbursementController::class, 'cancel'])
+        ->name('reimbursements.cancel')->middleware($allRoles);
+    Route::post('/reimbursements/{reimbursement}/mark-paid', [ReimbursementController::class, 'markPaid'])
+        ->name('reimbursements.mark-paid')->middleware($allRoles);
+    Route::get('/reimbursements/{reimbursement}/receipt', [ReimbursementController::class, 'receipt'])
+        ->name('reimbursements.receipt')->middleware($allRoles);
+
+    // Notifikasi dalam aplikasi.
+    Route::get('/notifications', [NotificationController::class, 'index'])
+        ->name('notifications.index')->middleware($allRoles);
+    Route::post('/notifications/mark-all-read', [NotificationController::class, 'markAllRead'])
+        ->name('notifications.mark-all-read')->middleware($allRoles);
+    Route::post('/notifications/{notification}/mark-read', [NotificationController::class, 'markRead'])
+        ->name('notifications.mark-read')->middleware($allRoles);
 
     // Tasks.
     Route::resource('/tasks', TaskController::class)->middleware($allRoles);

@@ -201,6 +201,63 @@ Tidak ada seeder baru yang wajib dijalankan untuk Fase 4. Isi
 `FONNTE_TOKEN` di `.env` hanya bila ingin mengaktifkan kirim slip via
 WhatsApp.
 
+## Kinerja dan Operasional (Fase 5)
+
+- **Penilaian Kinerja/KPI**: HR membuat periode penilaian dan
+  men-generate review untuk karyawan aktif; reviewer adalah atasan
+  langsung (HR dapat mengganti). Skor task (selesai, tepat waktu,
+  revisi) dan presensi (kehadiran, keterlambatan) dihitung otomatis
+  dari data aplikasi dan ditampilkan transparan; lembur dan cuti
+  tanpa bayar hanya informasi pendukung. Karyawan mengisi
+  self-assessment, atasan menilai 4 aspek skala 1-5, skor akhir
+  gabungan berbobot diatur di `config/performance.php` (bawaan task
+  40%, presensi 20%, penilaian atasan 40%), lalu karyawan
+  acknowledge hasil akhir. Rekap per departemen + ekspor CSV untuk HR.
+- **Pengumuman**: HR membuat pengumuman untuk semua karyawan atau
+  departemen tertentu, dapat dipin dan berjadwal tayang/kedaluwarsa,
+  lampiran privat, tanda sudah dibaca per karyawan; pengumuman
+  penting (pin/darurat) yang belum dibaca tampil di dashboard.
+- **Dokumen SOP**: dokumen perusahaan berversi di disk privat; semua
+  karyawan mengunduh versi aktif, unggah versi baru mengarsipkan
+  versi lama (tetap dapat diunduh HR).
+- **Inventaris Aset**: kode aset unik, peminjaman/pengembalian dengan
+  kondisi barang, karyawan melihat aset pinjamannya, peringatan aset
+  lewat tanggal kembali di dashboard HR, mutasi tercatat audit log.
+- **Reimbursement**: klaim dengan bukti wajib, approval atasan lalu
+  HR; HR memilih bayar via payroll sebagai komponen
+  "Penggantian Biaya" di luar bruto kena pajak dan dasar BPJS
+  (penggantian biaya perusahaan berbukti, bukan penghasilan), atau
+  transfer terpisah. Batas nominal per klaim di
+  `config/operations.php` (`REIMBURSEMENT_MAX_AMOUNT`).
+- **Notifikasi**: lonceng di header dengan jumlah belum dibaca;
+  pemicu tugas baru/review, keputusan persetujuan, pengumuman,
+  slip tersedia, dan pengingat harian. Email hanya untuk notifikasi
+  penting bila mailer terkonfigurasi (bukan log/array).
+- **Pengingat harian**: perintah `php artisan reminders:daily`
+  terjadwal pukul 07.00 (deadline task, kontrak/masa percobaan,
+  aset lewat tanggal, persetujuan menunggu; dedupe per hari).
+  Server produksi perlu satu cron Laravel:
+
+  ```cron
+  * * * * * cd /path/aplikasi && php artisan schedule:run >> /dev/null 2>&1
+  ```
+
+- **Dashboard per peran**: HR melihat karyawan aktif, presensi hari
+  ini, persetujuan menunggu, peringatan kontrak, aset bermasalah,
+  total payroll periode terakhir; Manager ringkasan tim; karyawan
+  task sendiri, saldo cuti, slip terakhir, pengumuman penting, dan
+  aset pinjamannya. Gaji orang lain tidak tampil ke non-HR.
+
+Setelah merge Fase 5, jalankan di mesin lokal:
+
+```bash
+git pull
+php artisan migrate
+```
+
+Tidak ada seeder baru yang wajib; izin Fase 5 mengikuti bawaan
+`config/permissions.php` dan dapat diubah HR di halaman Roles.
+
 ## Catatan
 
 - Akun pengguna harus terhubung ke data karyawan (`users.employee_id`)
