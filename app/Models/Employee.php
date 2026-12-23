@@ -35,6 +35,11 @@ class Employee extends Model
         'bank_account_name',
         'bpjs_health_number',
         'bpjs_employment_number',
+        'annual_leave_quota',
+    ];
+
+    protected $attributes = [
+        'annual_leave_quota' => 12,
     ];
 
     protected function casts(): array
@@ -44,6 +49,7 @@ class Employee extends Model
             'position_allowance' => 'float',
             'transport_allowance' => 'float',
             'meal_allowance' => 'float',
+            'annual_leave_quota' => 'integer',
         ];
     }
 
@@ -60,6 +66,33 @@ class Employee extends Model
     public function payrolls()
     {
         return $this->hasMany(Payroll::class);
+    }
+
+    public function presences()
+    {
+        return $this->hasMany(Presence::class);
+    }
+
+    public function leaveRequests()
+    {
+        return $this->hasMany(LeaveRequest::class);
+    }
+
+    public function overtimeRequests()
+    {
+        return $this->hasMany(OvertimeRequest::class);
+    }
+
+    /** Total tunjangan tetap per bulan. */
+    public function fixedAllowanceTotal(): float
+    {
+        return array_sum($this->fixedAllowances());
+    }
+
+    /** Dasar iuran BPJS: gaji pokok + tunjangan tetap. */
+    public function bpjsBase(): float
+    {
+        return (float) $this->salary + $this->fixedAllowanceTotal();
     }
 
     /** Komponen tunjangan tetap yang masuk dasar iuran BPJS. */

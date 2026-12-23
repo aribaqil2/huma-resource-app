@@ -124,6 +124,12 @@
                                     <span>Presence</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('holidays*') ? 'active' : '' }}">
+                                <a href="{{ url('/holidays') }}" class='sidebar-link'>
+                                    <i class="bi bi-calendar-x"></i>
+                                    <span>Hari Libur</span>
+                                </a>
+                            </li>
                             <li class="sidebar-item {{ request()->is('payrolls') ? 'active' : '' }}">
                                 <a href="{{ url('/payrolls') }}" class='sidebar-link'>
                                     <i class="bi bi-currency-dollar"></i>
@@ -142,10 +148,16 @@
                                     <span>Company Profile</span>
                                 </a>
                             </li>
-                            <li class="sidebar-item {{ request()->is('leave-requests') ? 'active' : '' }}">
+                            <li class="sidebar-item {{ request()->is('leave-requests*') ? 'active' : '' }}">
                                 <a href="{{ url('/leave-requests') }}" class='sidebar-link'>
                                     <i class="bi bi-shift-fill"></i>
-                                    <span>Leave Requests</span>
+                                    <span>Cuti</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('overtime*') ? 'active' : '' }}">
+                                <a href="{{ url('/overtime') }}" class='sidebar-link'>
+                                    <i class="bi bi-clock-history"></i>
+                                    <span>Lembur</span>
                                 </a>
                             </li>
                         @endif
@@ -175,10 +187,16 @@
                                     <span>Payrolls</span>
                                 </a>
                             </li>
-                            <li class="sidebar-item {{ request()->is('leave-requests') ? 'active' : '' }}">
+                            <li class="sidebar-item {{ request()->is('leave-requests*') ? 'active' : '' }}">
                                 <a href="{{ url('/leave-requests') }}" class='sidebar-link'>
                                     <i class="bi bi-shift-fill"></i>
-                                    <span>Leave Requests</span>
+                                    <span>Cuti</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('overtime*') ? 'active' : '' }}">
+                                <a href="{{ url('/overtime') }}" class='sidebar-link'>
+                                    <i class="bi bi-clock-history"></i>
+                                    <span>Lembur</span>
                                 </a>
                             </li>
                         @endif

@@ -9,98 +9,29 @@
 
     <div class="page-heading">
         <div class="page-title">
-            <div class="row">
-                <div class="col-12 col-md-6 order-md-1 order-last">
-                    <h3>Presence</h3>
-                    <p class="text-subtitle text-muted">Handle presence information</p>
-                </div>
-                <div class="col-12 col-md-6 order-md-2 order-first">
-                    <nav aria-label="breadcrumb" class="breadcrumb-header float-start float-lg-end">
-                        <ol class="breadcrumb">
-                            <li class="breadcrumb-item"><a href="/">Dashboard</a></li>
-                            <li class="breadcrumb-item " aria-current="page">Presences</li>
-                            <li class="breadcrumb-item active" aria-current="page">New</li>
-                        </ol>
-                    </nav>
-                </div>
-            </div>
+            <h3>Presensi</h3>
+            <p class="text-subtitle text-muted">Ubah presensi; keterlambatan dan durasi dihitung ulang</p>
         </div>
         <section class="section">
             <div class="card">
                 <div class="card-header">
-                    <h5 class="card-title">
-                        Presence Edit
-                    </h5>
+                    <h5 class="card-title">Edit Presensi</h5>
                 </div>
                 <div class="card-body">
-                    @if (session('success'))
-                        <div class="alert alert-success">
-                            {{ session('success') }}
+                    @if ($errors->any())
+                        <div class="alert alert-danger">
+                            <ul class="mb-0">@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul>
                         </div>
                     @endif
-
-                    <form action="{{ Route('presences.update', $presence->id) }}" method="POST">
+                    <form action="{{ route('presences.update', $presence->id) }}" method="POST">
                         @csrf
                         @method('PUT')
-
-                        <div class="mb-3">
-                            <label for="employee_id" class="form-label">Employee</label>
-                            <select class="form-control" name="employee_id" required>
-                                <option value="">Select Employee</option>
-                                @foreach ($employees as $employee)
-                                    <option value="{{ $employee->id }}" {{ $presence->employee_id == $employee->id ? 'selected' : '' }}>
-                                        {{ $employee->fullname }}
-                                    </option>
-                                @endforeach
-                            </select>
-                            @error('employee_id')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="check_in" class="form-label">Check In</label>
-                            <input type="datetime-local" class="form-control" name="check_in" value="{{ old('check_in', $presence->check_in) }}" required>
-                            @error('check_in')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="check_out" class="form-label">Check Out</label>
-                            <input type="datetime-local" class="form-control" id="check_out" name="check_out" value="{{ old('check_out', $presence->check_out) }}">
-                            @error('check_out')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="date" class="form-label">Date</label>
-                            <input type="date" class="form-control date" id="date" name="date" value="{{ old('date', $presence->date) }}">
-                            @error('date')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <div class="mb-3">
-                            <label for="status" class="form-label ">Status</label>
-                            <select name="status" id="status" class="form-control">
-                                <option value="present" {{ $presence->status == 'present' ? 'selected' : '' }}>Present</option>
-                                <option value="absent" {{ $presence->status == 'absent' ? 'selected' : '' }}>Absent</option>
-                                <option value="leave" {{ $presence->status == 'leave' ? 'selected' : '' }}>Leave</option>
-                            </select>
-                            @error('status')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-
+                        @include('presences._form')
                         <button type="submit" class="btn btn-primary">Update</button>
-                        <a href="{{ Route('presences.index') }}" class="btn btn-secondary">Cancel</a>
+                        <a href="{{ route('presences.index') }}" class="btn btn-secondary">Batal</a>
                     </form>
                 </div>
             </div>
-
         </section>
     </div>
 @endsection
