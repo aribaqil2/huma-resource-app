@@ -545,11 +545,13 @@ test('audit log records salary change, payroll lifecycle and login without leaki
         ->toContain('****3333')
         ->toContain('****6666');
 
-    // Siklus payroll tercatat.
+    // Siklus payroll tercatat. Fase 4 maker-checker: approve/mark paid
+    // oleh HR kedua yang berbeda dari peng-generate.
+    [$checkerUser] = makeFase3User('HR');
     $period = PayrollPeriod::factory()->create();
     $this->actingAs($hrUser)->post(route('payroll-periods.generate', $period));
-    $this->actingAs($hrUser)->post(route('payroll-periods.approve', $period));
-    $this->actingAs($hrUser)->post(route('payroll-periods.mark-paid', $period));
+    $this->actingAs($checkerUser)->post(route('payroll-periods.approve', $period));
+    $this->actingAs($checkerUser)->post(route('payroll-periods.mark-paid', $period));
     foreach (['payroll_generated', 'payroll_approved', 'payroll_paid'] as $action) {
         expect(AuditLog::where('action', $action)
             ->where('auditable_id', $period->id)->exists())->toBeTrue();

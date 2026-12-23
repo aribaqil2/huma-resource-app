@@ -97,6 +97,20 @@
                                     value="{{ old('pay_day', $company->pay_day) }}">
                             </div>
                         </div>
+                        <div class="form-check mb-3">
+                            <input type="checkbox" class="form-check-input" id="maker-checker-bypass"
+                                name="allow_single_hr_maker_checker_bypass" value="1"
+                                {{ old('allow_single_hr_maker_checker_bypass', $company->allow_single_hr_maker_checker_bypass) ? 'checked' : '' }}>
+                            <label class="form-check-label" for="maker-checker-bypass">
+                                Izinkan maker-checker dilewati bila satu HR
+                            </label>
+                            <div class="form-text">
+                                Hanya berlaku bila perusahaan benar-benar memiliki satu karyawan HR aktif.
+                                Pembuat/peng-generate payroll, THR, dan bonus tetap tidak dapat menyetujui
+                                pekerjaannya sendiri bila ada HR lain. Perubahan pengaturan ini dan setiap
+                                pemakaian bypass tercatat di audit log.
+                            </div>
+                        </div>
                         <button type="submit" class="btn btn-primary">Save Company Profile</button>
                     </form>
                 </div>

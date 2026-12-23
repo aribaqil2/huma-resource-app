@@ -53,6 +53,8 @@ class Employee extends Model
         'bank_account_name',
         'bpjs_health_number',
         'bpjs_employment_number',
+        'tax_id',
+        'whatsapp_number',
         'annual_leave_quota',
         'supervisor_id',
         'branch',
@@ -273,9 +275,25 @@ class Employee extends Model
         return $this->hasMany(OvertimeRequest::class);
     }
 
+    public function bonuses()
+    {
+        return $this->hasMany(Bonus::class);
+    }
 
+    public function loans()
+    {
+        return $this->hasMany(EmployeeLoan::class);
+    }
 
+    public function thrItems()
+    {
+        return $this->hasMany(ThrPaymentItem::class);
+    }
 
+    public function priorTaxData()
+    {
+        return $this->hasMany(EmployeePriorTaxData::class);
+    }
 
     /** Total tunjangan tetap per bulan. */
     public function fixedAllowanceTotal(): float

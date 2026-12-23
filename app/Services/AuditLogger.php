@@ -27,7 +27,7 @@ class AuditLogger
     /** Kunci yang nilainya disamarkan, hanya 4 karakter terakhir tampil. */
     private const MASKED_KEYS = [
         'bank_account_number', 'bpjs_health_number',
-        'bpjs_employment_number', 'tax_id',
+        'bpjs_employment_number', 'tax_id', 'whatsapp_number',
     ];
 
     /**

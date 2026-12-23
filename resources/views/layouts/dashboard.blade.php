@@ -172,7 +172,37 @@
                                     <span>Persetujuan</span>
                                 </a>
                             </li>
-                                                                                                                                                                        <li class="sidebar-item {{ request()->is('audit-logs*') ? 'active' : '' }}">
+                            <li class="sidebar-item {{ request()->is('thr-payments*') ? 'active' : '' }}">
+                                <a href="{{ url('/thr-payments') }}" class='sidebar-link'>
+                                    <i class="bi bi-gift"></i>
+                                    <span>THR</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('bonuses*') ? 'active' : '' }}">
+                                <a href="{{ url('/bonuses') }}" class='sidebar-link'>
+                                    <i class="bi bi-award"></i>
+                                    <span>Bonus</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('loans*') ? 'active' : '' }}">
+                                <a href="{{ url('/loans') }}" class='sidebar-link'>
+                                    <i class="bi bi-cash-coin"></i>
+                                    <span>Kasbon</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('payroll-reports*') ? 'active' : '' }}">
+                                <a href="{{ url('/payroll-reports') }}" class='sidebar-link'>
+                                    <i class="bi bi-file-earmark-bar-graph"></i>
+                                    <span>Laporan Payroll</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('tax-certificates*') ? 'active' : '' }}">
+                                <a href="{{ url('/tax-certificates') }}" class='sidebar-link'>
+                                    <i class="bi bi-receipt"></i>
+                                    <span>Bukti Potong</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('audit-logs*') ? 'active' : '' }}">
                                 <a href="{{ url('/audit-logs') }}" class='sidebar-link'>
                                     <i class="bi bi-journal-text"></i>
                                     <span>Audit Log</span>
@@ -235,7 +265,25 @@
                                     <span>Lembur</span>
                                 </a>
                             </li>
-                                                                                                            @endif
+                            <li class="sidebar-item {{ request()->is('bonuses*') ? 'active' : '' }}">
+                                <a href="{{ url('/bonuses') }}" class='sidebar-link'>
+                                    <i class="bi bi-award"></i>
+                                    <span>Bonus Saya</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('loans*') ? 'active' : '' }}">
+                                <a href="{{ url('/loans') }}" class='sidebar-link'>
+                                    <i class="bi bi-cash-coin"></i>
+                                    <span>Kasbon Saya</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('tax-certificates*') ? 'active' : '' }}">
+                                <a href="{{ url('/tax-certificates') }}" class='sidebar-link'>
+                                    <i class="bi bi-receipt"></i>
+                                    <span>Bukti Potong Saya</span>
+                                </a>
+                            </li>
+                        @endif
 
                         <li class="sidebar-item">
                             <form method="POST" action="{{ route('logout') }}">

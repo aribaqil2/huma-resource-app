@@ -15,6 +15,14 @@ use InvalidArgumentException;
  * Upah lembur menambah bruto (dan bruto kena pajak); potongan cuti tanpa
  * gaji mengurangi bruto kena pajak dan gaji bersih. Semua hasil
  * dibulatkan ke rupiah penuh terdekat.
+ *
+ * Fase 4: THR dan bonus adalah penghasilan kena pajak pada bulan
+ * dibayar tetapi tidak masuk dasar BPJS. Cicilan kasbon adalah potongan
+ * non-pajak. Pada periode Desember PPh 21 tidak memakai TER: nominal
+ * hasil hitung ulang setahun diteruskan lewat $incomeTaxOverride, dan
+ * kelebihan potong dikembalikan lewat $taxRefund sebagai penghasilan
+ * tunai yang tidak menambah bruto kena pajak (pengembalian pajak,
+ * bukan penghasilan baru).
  */
 class PayrollCalculator
 {
@@ -34,6 +42,11 @@ class PayrollCalculator
         ?float $jkkEmployerRate = null,
         float $overtimePay = 0,
         float $unpaidLeaveDeduction = 0,
+        float $thrPay = 0,
+        float $bonusPay = 0,
+        float $loanDeduction = 0,
+        ?int $incomeTaxOverride = null,
+        float $taxRefund = 0,
     ): array {
         $config = $this->config['bpjs'];
         $fixedAllowanceTotal = $this->money(array_sum($fixedAllowances));
@@ -56,20 +69,29 @@ class PayrollCalculator
 
         $overtimePay = $this->money($overtimePay);
         $unpaidLeaveDeduction = $this->money($unpaidLeaveDeduction);
-        $grossSalary = $this->money($bpjsBase + $otherEarnings + $overtimePay);
+        $thrPay = $this->money($thrPay);
+        $bonusPay = $this->money($bonusPay);
+        $loanDeduction = $this->money($loanDeduction);
+        $taxRefund = $this->money($taxRefund);
+        $grossSalary = $this->money(
+            $bpjsBase + $otherEarnings + $overtimePay + $thrPay + $bonusPay + $taxRefund
+        );
         $taxableGross = $this->money(max(0,
-            $grossSalary - $unpaidLeaveDeduction
+            $grossSalary - $taxRefund - $unpaidLeaveDeduction
             + $bpjs['health_employer'] + $bpjs['jkk_employer'] + $bpjs['jkm_employer']
         ));
         $terCategory = $this->terCategory($taxStatus);
         $terRate = $this->terRate($taxableGross, $terCategory);
-        $incomeTax = $this->money($taxableGross * $terRate);
+        $incomeTax = $incomeTaxOverride !== null
+            ? max(0, $incomeTaxOverride)
+            : $this->money($taxableGross * $terRate);
 
         $employeeBpjsTotal = $bpjs['health_employee'] + $bpjs['jht_employee'] + $bpjs['jp_employee'];
         $employerBpjsTotal = $bpjs['health_employer'] + $bpjs['jht_employer'] + $bpjs['jp_employer']
             + $bpjs['jkk_employer'] + $bpjs['jkm_employer'];
         $totalDeductions = $this->money(
-            $employeeBpjsTotal + $incomeTax + $otherDeductions + $unpaidLeaveDeduction
+            $employeeBpjsTotal + $incomeTax + $otherDeductions
+            + $unpaidLeaveDeduction + $loanDeduction
         );
 
         return [
@@ -80,6 +102,10 @@ class PayrollCalculator
             'other_deductions' => $this->money($otherDeductions),
             'overtime_pay' => $overtimePay,
             'unpaid_leave_deduction' => $unpaidLeaveDeduction,
+            'thr_pay' => $thrPay,
+            'bonus_pay' => $bonusPay,
+            'loan_deduction' => $loanDeduction,
+            'tax_refund' => $taxRefund,
             'gross_salary' => $grossSalary,
             'taxable_gross' => $taxableGross,
             'tax_status' => $taxStatus,
@@ -91,7 +117,7 @@ class PayrollCalculator
             'employer_bpjs_total' => $employerBpjsTotal,
             'total_deductions' => $totalDeductions,
             'net_salary' => $this->money($grossSalary - $totalDeductions),
-            'employer_cost' => $this->money($grossSalary - $unpaidLeaveDeduction + $employerBpjsTotal),
+            'employer_cost' => $this->money($grossSalary - $taxRefund - $unpaidLeaveDeduction + $employerBpjsTotal),
         ];
     }
 

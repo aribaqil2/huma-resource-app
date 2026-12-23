@@ -148,4 +148,78 @@ return [
             [1_419_000_000, 0.33], [PHP_INT_MAX, 0.34],
         ],
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | PPh 21 tahunan: hitung ulang Desember & bukti potong (Fase 4)
+    |--------------------------------------------------------------------------
+    |
+    | PMK 168/2023: masa pajak terakhir (Desember) tidak memakai TER,
+    | melainkan penghasilan neto setahun dikurangi PTKP lalu tarif
+    | Pasal 17 UU PPh. Biaya jabatan 5% dari bruto, maks Rp500.000 per
+    | bulan bekerja (Rp6.000.000 setahun). PTKP: TK/0 Rp54.000.000,
+    | tambahan kawin Rp4.500.000, tambahan per tanggungan (maks 3)
+    | Rp4.500.000. Lapisan Pasal 17: [batas atas PKP, tarif].
+    |
+    */
+    'ptkp' => [
+        'TK/0' => 54_000_000,
+        'TK/1' => 58_500_000,
+        'TK/2' => 63_000_000,
+        'TK/3' => 67_500_000,
+        'K/0' => 58_500_000,
+        'K/1' => 63_000_000,
+        'K/2' => 67_500_000,
+        'K/3' => 72_000_000,
+    ],
+
+    'annual_tax' => [
+        'position_expense_rate' => 0.05,
+        'position_expense_monthly_cap' => 500_000,
+        'brackets' => [
+            [60_000_000, 0.05],
+            [250_000_000, 0.15],
+            [500_000_000, 0.25],
+            [5_000_000_000, 0.30],
+            [PHP_INT_MAX, 0.35],
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | THR keagamaan (Permenaker 6/2016)
+    |--------------------------------------------------------------------------
+    |
+    | Masa kerja >= 12 bulan: 1 bulan upah (gaji pokok + tunjangan
+    | tetap). 1-11 bulan: masa kerja/12 x 1 bulan upah. Di bawah
+    | 1 bulan tidak berhak. Dibayar paling lambat 7 hari sebelum hari
+    | raya (peringatan H-7 di UI).
+    |
+    */
+    'thr' => [
+        'full_months' => 12,
+        'pay_days_before_holiday' => 7,
+    ],
+
+    // Kasbon: cicilan per bulan tidak melebihi rasio ini dari
+    // gaji pokok + tunjangan tetap.
+    'loan' => [
+        'max_installment_ratio' => 0.5,
+        'max_tenor_months' => 60,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Kirim slip via WhatsApp (opsional)
+    |--------------------------------------------------------------------------
+    |
+    | Hanya aktif bila FONNTE_TOKEN terisi di .env. Pesan hanya berisi
+    | pemberitahuan ringkas + tautan slip yang butuh login; nominal
+    | gaji tidak dikirim ke gateway pihak ketiga.
+    |
+    */
+    'whatsapp' => [
+        'fonnte_token' => env('FONNTE_TOKEN'),
+        'fonnte_endpoint' => env('FONNTE_ENDPOINT', 'https://api.fonnte.com/send'),
+    ],
 ];

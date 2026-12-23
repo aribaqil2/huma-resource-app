@@ -53,10 +53,12 @@ test('HR can generate a payroll period without duplicates and snapshot values', 
 
 test('approved period is locked from regeneration and adjustment', function () {
     [$hr] = makeUserWithRole('HR');
+    // Fase 4 maker-checker: persetujuan oleh HR berbeda dari peng-generate.
+    [$checker] = makeUserWithRole('HR');
     $period = PayrollPeriod::factory()->create();
 
     $this->actingAs($hr)->post(route('payroll-periods.generate', $period));
-    $this->actingAs($hr)->post(route('payroll-periods.approve', $period));
+    $this->actingAs($checker)->post(route('payroll-periods.approve', $period));
 
     expect($period->fresh()->status)->toBe(PayrollPeriod::STATUS_APPROVED);
 
@@ -72,7 +74,7 @@ test('approved period is locked from regeneration and adjustment', function () {
         ])
         ->assertForbidden();
 
-    $this->actingAs($hr)->post(route('payroll-periods.mark-paid', $period));
+    $this->actingAs($checker)->post(route('payroll-periods.mark-paid', $period));
     expect($period->fresh()->status)->toBe(PayrollPeriod::STATUS_PAID);
 });
 

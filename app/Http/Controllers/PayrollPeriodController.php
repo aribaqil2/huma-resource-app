@@ -7,8 +7,10 @@ use App\Models\CompanySetting;
 use App\Models\PayrollPeriod;
 use App\Services\AuditLogger;
 use App\Services\PayrollPeriodService;
+use App\Services\PayslipDeliveryService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class PayrollPeriodController extends Controller
 {
@@ -46,7 +48,10 @@ class PayrollPeriodController extends Controller
             'month.unique' => 'Periode payroll bulan tersebut sudah ada.',
         ]);
 
-        $period = PayrollPeriod::create($validated + ['status' => PayrollPeriod::STATUS_DRAFT]);
+        $period = PayrollPeriod::create($validated + [
+            'status' => PayrollPeriod::STATUS_DRAFT,
+            'created_by' => $this->employeeId(),
+        ]);
 
         $this->audit->log('created', $period,
             "Periode payroll {$period->label()} dibuat",
@@ -56,11 +61,18 @@ class PayrollPeriodController extends Controller
             ->with('success', 'Periode payroll dibuat. Klik Generate untuk menghitung gaji.');
     }
 
-    public function show(PayrollPeriod $payrollPeriod)
+    public function show(PayrollPeriod $payrollPeriod, PayslipDeliveryService $delivery)
     {
-        $payrollPeriod->load('payrolls.employee');
+        $payrollPeriod->load([
+            'payrolls.employee', 'payrolls.deliveries',
+            'creator', 'generator', 'approver', 'payer',
+        ]);
 
-        return view('payroll-periods.show', ['period' => $payrollPeriod]);
+        return view('payroll-periods.show', [
+            'period' => $payrollPeriod,
+            'whatsappConfigured' => $delivery->whatsappConfigured(),
+            'currentEmployeeId' => $this->employeeId(),
+        ]);
     }
 
     public function generate(PayrollPeriod $payrollPeriod, PayrollPeriodService $service)
@@ -69,7 +81,7 @@ class PayrollPeriodController extends Controller
             return back()->with('error', 'Periode sudah disetujui dan terkunci.');
         }
 
-        $count = $service->generate($payrollPeriod);
+        $count = $service->generate($payrollPeriod, $this->currentEmployee());
 
         $this->audit->log('payroll_generated', $payrollPeriod,
             "Payroll periode {$payrollPeriod->label()} dihitung untuk {$count} karyawan",
@@ -79,14 +91,13 @@ class PayrollPeriodController extends Controller
         return back()->with('success', "Payroll dihitung untuk {$count} karyawan aktif.");
     }
 
-    public function approve(PayrollPeriod $payrollPeriod)
+    public function approve(PayrollPeriod $payrollPeriod, PayrollPeriodService $service)
     {
-        if ($payrollPeriod->status !== PayrollPeriod::STATUS_CALCULATED) {
-            return back()->with('error', 'Generate payroll terlebih dahulu sebelum menyetujui.');
+        try {
+            $service->approve($payrollPeriod, $this->currentEmployee());
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
         }
-
-        $payrollPeriod->update(['status' => PayrollPeriod::STATUS_APPROVED]);
-        $payrollPeriod->payrolls()->update(['status' => PayrollPeriod::STATUS_APPROVED]);
 
         $this->audit->log('payroll_approved', $payrollPeriod,
             "Periode payroll {$payrollPeriod->label()} disetujui dan terkunci",
@@ -97,14 +108,13 @@ class PayrollPeriodController extends Controller
         return back()->with('success', 'Periode payroll disetujui dan terkunci.');
     }
 
-    public function markPaid(PayrollPeriod $payrollPeriod)
+    public function markPaid(PayrollPeriod $payrollPeriod, PayrollPeriodService $service)
     {
-        if ($payrollPeriod->status !== PayrollPeriod::STATUS_APPROVED) {
-            return back()->with('error', 'Periode harus disetujui sebelum ditandai dibayar.');
+        try {
+            $service->markPaid($payrollPeriod, $this->currentEmployee());
+        } catch (ValidationException $exception) {
+            return back()->with('error', $exception->validator->errors()->first());
         }
-
-        $payrollPeriod->update(['status' => PayrollPeriod::STATUS_PAID]);
-        $payrollPeriod->payrolls()->update(['status' => PayrollPeriod::STATUS_PAID]);
 
         $this->audit->log('payroll_paid', $payrollPeriod,
             "Periode payroll {$payrollPeriod->label()} ditandai sudah dibayar",

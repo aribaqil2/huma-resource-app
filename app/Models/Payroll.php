@@ -48,6 +48,13 @@ class Payroll extends Model
         'overtime_hours',
         'unpaid_leave_days',
         'unpaid_leave_deduction',
+        'thr_amount',
+        'bonus_amount',
+        'loan_deduction',
+        'tax_refund',
+        'annual_taxable_gross',
+        'annual_income_tax',
+        'tax_already_withheld',
     ];
 
     protected function casts(): array
@@ -58,6 +65,13 @@ class Payroll extends Model
             'overtime_hours' => 'float',
             'unpaid_leave_days' => 'integer',
             'unpaid_leave_deduction' => 'float',
+            'thr_amount' => 'float',
+            'bonus_amount' => 'float',
+            'loan_deduction' => 'float',
+            'tax_refund' => 'float',
+            'annual_taxable_gross' => 'float',
+            'annual_income_tax' => 'float',
+            'tax_already_withheld' => 'float',
         ];
     }
 
@@ -69,6 +83,11 @@ class Payroll extends Model
     public function period()
     {
         return $this->belongsTo(PayrollPeriod::class, 'payroll_period_id');
+    }
+
+    public function deliveries()
+    {
+        return $this->hasMany(PayslipDelivery::class)->latest('id');
     }
 
     public function items()
