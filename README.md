@@ -378,6 +378,40 @@ php artisan migrate
 Tidak ada migrasi/seeder baru yang wajib; `.env.example` kini template
 produksi, jadi `.env` lokal lama tidak perlu diubah.
 
+## Data Uji Coba
+
+Untuk mencoba semua menu dengan data fiktif (12 karyawan lintas
+departemen beserta presensi, tugas, cuti, lembur, aset, pengumuman,
+reimbursement, dan lowongan contoh), jalankan seeder demo secara manual:
+
+```bash
+php artisan db:seed --class=DemoDataSeeder
+```
+
+Seeder ini idempotent (aman dijalankan berulang, tidak menggandakan
+data) dan sengaja tidak dipanggil `DatabaseSeeder`, jadi data demo
+tidak masuk hanya karena `migrate --seed` biasa. **Jangan jalankan di
+produksi.**
+
+Akun contoh (password semua `password`, ganti bila dipakai bersama):
+
+| Peran | Email |
+|---|---|
+| HR | `hr@cereaktive.test` |
+| Manager IT | `andi.pratama@cereaktive.test` |
+| Karyawan | `budi.santoso@cereaktive.test` |
+
+Data demo berpenanda email `@cereaktive.test` dan nomor karyawan
+`DEMO-*`. Menghapusnya:
+
+```bash
+php artisan demo:clear
+```
+
+Perintah itu meminta konfirmasi dan hanya menghapus data berpenanda
+demo; bila data demo sudah masuk payroll, penghapusan ditolak agar
+riwayat gaji tidak rusak.
+
 ## Catatan
 
 - Akun pengguna harus terhubung ke data karyawan (`users.employee_id`)
