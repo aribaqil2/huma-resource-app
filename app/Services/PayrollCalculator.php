@@ -47,6 +47,7 @@ class PayrollCalculator
         float $loanDeduction = 0,
         ?int $incomeTaxOverride = null,
         float $taxRefund = 0,
+        float $reimbursementPay = 0,
     ): array {
         $config = $this->config['bpjs'];
         $fixedAllowanceTotal = $this->money(array_sum($fixedAllowances));
@@ -73,11 +74,14 @@ class PayrollCalculator
         $bonusPay = $this->money($bonusPay);
         $loanDeduction = $this->money($loanDeduction);
         $taxRefund = $this->money($taxRefund);
+        // Penggantian biaya perusahaan (bukti lengkap) bukan penghasilan:
+        // menambah uang diterima, di luar bruto kena pajak & dasar BPJS.
+        $reimbursementPay = $this->money($reimbursementPay);
         $grossSalary = $this->money(
-            $bpjsBase + $otherEarnings + $overtimePay + $thrPay + $bonusPay + $taxRefund
+            $bpjsBase + $otherEarnings + $overtimePay + $thrPay + $bonusPay + $taxRefund + $reimbursementPay
         );
         $taxableGross = $this->money(max(0,
-            $grossSalary - $taxRefund - $unpaidLeaveDeduction
+            $grossSalary - $taxRefund - $reimbursementPay - $unpaidLeaveDeduction
             + $bpjs['health_employer'] + $bpjs['jkk_employer'] + $bpjs['jkm_employer']
         ));
         $terCategory = $this->terCategory($taxStatus);
@@ -106,6 +110,7 @@ class PayrollCalculator
             'bonus_pay' => $bonusPay,
             'loan_deduction' => $loanDeduction,
             'tax_refund' => $taxRefund,
+            'reimbursement_pay' => $reimbursementPay,
             'gross_salary' => $grossSalary,
             'taxable_gross' => $taxableGross,
             'tax_status' => $taxStatus,

@@ -13,7 +13,7 @@
                 <div class="col-12 col-md-6 order-md-1 order-last">
                     <h3>Persetujuan</h3>
                     <p class="text-subtitle text-muted">
-                        Cuti &amp; lembur yang menunggu keputusan Anda
+                        Cuti, lembur, kasbon &amp; reimbursement yang menunggu keputusan Anda
                         {{ $isHr ? '(tahap HR final)' : '(tahap atasan langsung)' }}
                     </p>
                 </div>
@@ -163,6 +163,40 @@
                             </tbody>
                         </table>
                     </div>
+                </div>
+            </div>
+
+            <div class="card mt-3">
+                <div class="card-header"><h5 class="card-title mb-0">Kasbon &amp; Reimbursement Menunggu Keputusan</h5></div>
+                <div class="card-body">
+                    <div class="table-responsive"><table class="table table-striped">
+                        <thead><tr><th>Jenis</th><th>Karyawan</th><th>Nominal</th><th>Keterangan</th><th>Tahap</th><th>Aksi</th></tr></thead>
+                        <tbody>
+                        @forelse (($loans ?? collect()) as $loan)
+                            <tr>
+                                <td>Kasbon</td><td>{{ $loan->employee?->fullname }}</td>
+                                <td>Rp{{ number_format($loan->amount, 0, ',', '.') }}</td>
+                                <td>{{ $loan->reason ?? '-' }} ({{ $loan->tenor_months }} bulan)</td>
+                                <td><span class="badge bg-warning">{{ $loan->statusLabel() }}</span></td>
+                                <td><a class="btn btn-primary btn-sm" href="{{ route('loans.show', $loan) }}">Proses</a></td>
+                            </tr>
+                        @empty
+                        @endforelse
+                        @forelse (($reimbursements ?? collect()) as $claim)
+                            <tr>
+                                <td>Reimbursement</td><td>{{ $claim->employee?->fullname }}</td>
+                                <td>Rp{{ number_format($claim->amount, 0, ',', '.') }}</td>
+                                <td>{{ $claim->description }}</td>
+                                <td><span class="badge bg-warning">{{ $claim->statusLabel() }}</span></td>
+                                <td><a class="btn btn-primary btn-sm" href="{{ route('reimbursements.show', $claim) }}">Proses</a></td>
+                            </tr>
+                        @empty
+                        @endforelse
+                        @if (($loans ?? collect())->isEmpty() && ($reimbursements ?? collect())->isEmpty())
+                            <tr><td colspan="6" class="text-center">Tidak ada kasbon/reimbursement yang menunggu keputusan Anda.</td></tr>
+                        @endif
+                        </tbody>
+                    </table></div>
                 </div>
             </div>
         </section>

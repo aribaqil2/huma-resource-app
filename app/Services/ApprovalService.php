@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\CompanySetting;
 use App\Models\Employee;
+use App\Models\EmployeeLoan;
 use App\Models\LeaveRequest;
+use App\Models\Reimbursement;
 use App\Models\OvertimeRequest;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +32,7 @@ class ApprovalService
         private OvertimeCalculator $overtimeCalculator,
         private WorkCalendarService $calendar,
         private AuditLogger $audit,
+        private ?NotificationService $notifications = null,
     ) {}
 
     /** Status awal pengajuan berdasarkan atasan langsung pengaju. */
@@ -105,6 +108,7 @@ class ApprovalService
             ]);
             $this->auditApproval($request, $actor, $oldStatus,
                 'disetujui atasan langsung, menunggu HR final');
+            $this->notifyDecision($request, 'disetujui atasan, menunggu persetujuan HR');
 
             return $request->status;
         }
@@ -116,6 +120,7 @@ class ApprovalService
         }
 
         $this->auditApproval($request, $actor, $oldStatus, 'disetujui HR (final)');
+        $this->notifyDecision($request, 'disetujui (final)');
 
         return $request->status;
     }
@@ -145,8 +150,20 @@ class ApprovalService
             ['status' => $request->status, 'rejected_stage' => $stage,
                 'rejection_reason' => $reason],
             $actor);
+        $this->notifyDecision($request, "ditolak pada tahap {$stageLabel}");
 
         return $request->status;
+    }
+
+    /** Beri tahu pengaju hasil keputusan persetujuannya. */
+    private function notifyDecision(LeaveRequest|OvertimeRequest $request, string $result): void
+    {
+        $label = $request instanceof LeaveRequest ? 'cuti' : 'lembur';
+        $url = $request instanceof LeaveRequest ? '/leave-requests' : '/overtime';
+        ($this->notifications ?? app(NotificationService::class))->notify(
+            $request->employee_id, 'approval_decision',
+            'Keputusan pengajuan '.$label,
+            "Pengajuan {$label} Anda {$result}.", $url);
     }
 
     /**
@@ -162,6 +179,9 @@ class ApprovalService
         return [
             'leaveRequests' => $this->pendingQuery(LeaveRequest::class, $actor),
             'overtimeRequests' => $this->pendingQuery(OvertimeRequest::class, $actor),
+            // Fase 5: kasbon & reimbursement ikut kotak Persetujuan.
+            'loans' => $this->pendingGeneric(EmployeeLoan::class, $actor),
+            'reimbursements' => app(ReimbursementService::class)->pendingFor($actor),
         ];
     }
 
@@ -169,7 +189,34 @@ class ApprovalService
     {
         $pending = $this->pendingFor($actor);
 
-        return $pending['leaveRequests']->count() + $pending['overtimeRequests']->count();
+        return $pending['leaveRequests']->count() + $pending['overtimeRequests']->count()
+            + $pending['loans']->count() + $pending['reimbursements']->count();
+    }
+
+    /** Antrian tahap atasan/HR untuk model berstatus pending_* lain. */
+    private function pendingGeneric(string $modelClass, Employee $actor): Collection
+    {
+        return $modelClass::query()
+            ->with(['employee.supervisor'])
+            ->where('employee_id', '!=', $actor->id)
+            ->where(function ($query) use ($actor) {
+                $query->where(function ($stage) use ($actor) {
+                    $stage->where('status', 'pending_supervisor')
+                        ->whereHas('employee', fn ($employee) => $employee
+                            ->where('supervisor_id', $actor->id));
+                });
+                if ($actor->isHr()) {
+                    $query->orWhere('status', 'pending_hr');
+                    $query->orWhere(function ($stage) {
+                        $stage->where('status', 'pending_supervisor')
+                            ->whereDoesntHave('employee.supervisor',
+                                fn ($supervisor) => $supervisor
+                                    ->whereIn('status', Employee::WORKING_STATUSES));
+                    });
+                }
+            })
+            ->orderBy('created_at')
+            ->get();
     }
 
     private function pendingQuery(string $modelClass, Employee $actor): Collection

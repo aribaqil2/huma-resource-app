@@ -24,6 +24,8 @@ class ApprovalController extends Controller
         return view('approvals.index', [
             'leaveRequests' => $pending['leaveRequests'],
             'overtimeRequests' => $pending['overtimeRequests'],
+            'loans' => $pending['loans'] ?? collect(),
+            'reimbursements' => $pending['reimbursements'] ?? collect(),
             'isHr' => $this->isHr(),
         ]);
     }
