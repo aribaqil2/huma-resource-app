@@ -38,6 +38,16 @@ return [
             'report' => false,
         ],
 
+        // File sensitif (mis. hasil submit tugas) hanya diakses lewat controller
+        // yang memeriksa otorisasi, tidak pernah lewat URL publik.
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private'),
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
