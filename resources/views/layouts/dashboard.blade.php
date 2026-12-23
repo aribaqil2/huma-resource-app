@@ -172,10 +172,13 @@
                         @endif
 
                         <li class="sidebar-item">
-                            <a href="{{ url('/logout') }}" class='sidebar-link'>
-                                <i class="bi bi-box-arrow-right"></i>
-                                <span>Logout</span>
-                            </a>
+                            <form method="POST" action="{{ route('logout') }}">
+                                @csrf
+                                <button type="submit" class="sidebar-link border-0 bg-transparent w-100 text-start">
+                                    <i class="bi bi-box-arrow-right"></i>
+                                    <span>Logout</span>
+                                </button>
+                            </form>
                         </li>
                     </ul>
                 </div>
