@@ -84,6 +84,13 @@
                 <tr><td>Status PTKP</td><td>: {{ $payroll->tax_status }}</td></tr>
             @endif
             <tr><td>Tanggal Bayar</td><td>: {{ \Carbon\Carbon::parse($payroll->pay_date)->locale('id')->translatedFormat('d F Y') }}</td></tr>
+            @if ($payroll->overtime_hours > 0)
+                <tr><td>Lembur</td>
+                    <td>: {{ rtrim(rtrim(number_format($payroll->overtime_hours, 2, ',', '.'), '0'), ',') }} jam</td></tr>
+            @endif
+            @if ($payroll->unpaid_leave_days > 0)
+                <tr><td>Cuti Tanpa Gaji</td><td>: {{ $payroll->unpaid_leave_days }} hari kerja</td></tr>
+            @endif
             @if ($payroll->bank_name)
                 <tr><td>Transfer ke</td>
                     <td>: {{ $payroll->bank_name }} {{ $payroll->maskedBankAccount() }}

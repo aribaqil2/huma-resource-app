@@ -68,6 +68,29 @@
                                     value="{{ old('jkk_rate_percent', number_format($company->jkk_rate * 100, 2, '.', '')) }}">
                                 <small class="text-muted">0,24% risiko sangat rendah s.d. 1,74% sangat tinggi.</small>
                             </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Jam Masuk Kerja</label>
+                                <input type="time" class="form-control" name="work_start_time" required
+                                    value="{{ old('work_start_time', $company->workStartTime()) }}">
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Jam Pulang Kerja</label>
+                                <input type="time" class="form-control" name="work_end_time" required
+                                    value="{{ old('work_end_time', $company->workEndTime()) }}">
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Toleransi Terlambat (menit)</label>
+                                <input type="number" min="0" max="120" class="form-control"
+                                    name="late_tolerance_minutes" required
+                                    value="{{ old('late_tolerance_minutes', $company->late_tolerance_minutes) }}">
+                            </div>
+                            <div class="col-md-3 mb-3">
+                                <label class="form-label">Hari Kerja per Minggu</label>
+                                <select class="form-control" name="work_days_per_week" required>
+                                    <option value="5" {{ old('work_days_per_week', $company->work_days_per_week) == 5 ? 'selected' : '' }}>5 hari (Sabtu-Minggu libur)</option>
+                                    <option value="6" {{ old('work_days_per_week', $company->work_days_per_week) == 6 ? 'selected' : '' }}>6 hari (Minggu libur)</option>
+                                </select>
+                            </div>
                             <div class="col-md-4 mb-3">
                                 <label class="form-label">Tanggal Gajian</label>
                                 <input type="number" min="1" max="28" class="form-control" name="pay_day" required

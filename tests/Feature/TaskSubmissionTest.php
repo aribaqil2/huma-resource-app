@@ -243,7 +243,8 @@ test('presence and leave records can only be changed by owner or HR', function (
     ]);
     $leave = LeaveRequest::create([
         'employee_id' => $owner->id,
-        'leave_type' => 'vacation',
+        'leave_type' => 'annual',
+        'reason' => 'Keperluan keluarga.',
         'start_date' => now()->addDay()->toDateString(),
         'end_date' => now()->addDays(2)->toDateString(),
         'status' => 'pending',
@@ -262,5 +263,5 @@ test('presence and leave records can only be changed by owner or HR', function (
     $this->actingAs($hrUser)
         ->post(route('leave-requests.confirm', $leave->id))
         ->assertRedirect(route('leave-requests.index'));
-    expect($leave->fresh()->status)->toBe('confirm');
+    expect($leave->fresh()->status)->toBe('approved');
 });

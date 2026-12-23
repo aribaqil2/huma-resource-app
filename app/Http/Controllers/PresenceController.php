@@ -4,64 +4,133 @@ namespace App\Http\Controllers;
 
 use App\Models\Employee;
 use App\Models\Presence;
+use App\Services\PresenceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class PresenceController extends Controller
 {
-    public function index()
-    {
-        if (session('role') == 'HR') {
-            $presences = Presence::with('employee')->latest()->get();
-        } else {
-            $presences = Presence::with('employee')
-                ->where('employee_id', session('employee_id'))
-                ->latest()
-                ->get();
-        }
+    public function __construct(private PresenceService $presenceService) {}
 
-        return view('presences.index', compact('presences'));
+    public function index(Request $request)
+    {
+        $validated = $request->validate([
+            'month' => ['nullable', 'date_format:Y-m'],
+            'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
+        ]);
+
+        $isHr = session('role') === 'HR';
+        $month = $validated['month'] ?? now()->format('Y-m');
+        $monthStart = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
+        $employeeId = $isHr ? ($validated['employee_id'] ?? null) : session('employee_id');
+
+        $presences = Presence::with('employee')
+            ->whereBetween('date', [$monthStart->toDateString(), $monthStart->copy()->endOfMonth()->toDateString()])
+            ->when($employeeId, fn ($query) => $query->where('employee_id', $employeeId))
+            ->orderByDesc('date')
+            ->orderByDesc('checked_in_at')
+            ->get();
+
+        $recap = $presences
+            ->groupBy('employee_id')
+            ->map(fn ($rows) => [
+                'employee' => $rows->first()->employee,
+                'present_count' => $rows->whereIn('status', [Presence::STATUS_PRESENT, Presence::STATUS_LATE])->count(),
+                'late_count' => $rows->where('status', Presence::STATUS_LATE)->count(),
+                'total_late_minutes' => (int) $rows->sum('late_minutes'),
+                'total_work_minutes' => (int) $rows->sum('work_minutes'),
+            ])
+            ->sortBy(fn ($row) => $row['employee']?->fullname)
+            ->values();
+
+        $todayPresence = Presence::where('employee_id', session('employee_id'))
+            ->whereDate('date', now()->toDateString())
+            ->first();
+        $employees = $isHr ? Employee::orderBy('fullname')->get() : collect();
+
+        return view('presences.index', compact(
+            'presences', 'recap', 'todayPresence', 'employees', 'isHr', 'month', 'employeeId'
+        ));
+    }
+
+    public function checkIn(Request $request)
+    {
+        $validated = $request->validate([
+            'location_type' => ['nullable', Rule::in(array_keys(Presence::LOCATIONS))],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'latitude' => ['nullable', 'string', 'max:50'],
+            'longitude' => ['nullable', 'string', 'max:50'],
+        ]);
+
+        $employee = Employee::findOrFail(session('employee_id'));
+        $presence = $this->presenceService->checkIn(
+            $employee,
+            $validated['location_type'] ?? Presence::LOCATION_OFFICE,
+            $validated['notes'] ?? null,
+            null,
+            [
+                'latitude' => $validated['latitude'] ?? null,
+                'longitude' => $validated['longitude'] ?? null,
+            ],
+        );
+
+        $message = $presence->status === Presence::STATUS_LATE
+            ? "Check in berhasil, Anda terlambat {$presence->late_minutes} menit."
+            : 'Check in berhasil. Selamat bekerja.';
+
+        return redirect()->route('presences.index')->with('success', $message);
+    }
+
+    public function checkOut(Request $request)
+    {
+        $employee = Employee::findOrFail(session('employee_id'));
+        $presence = $this->presenceService->checkOut($employee);
+
+        return redirect()->route('presences.index')
+            ->with('success', "Check out berhasil. Durasi kerja hari ini {$presence->workDurationLabel()}.");
     }
 
     public function create()
     {
-        $employees = Employee::all();
+        if (session('role') !== 'HR') {
+            return redirect()->route('presences.index')
+                ->with('info', 'Gunakan tombol Check In / Check Out untuk mencatat presensi hari ini.');
+        }
+
+        $employees = Employee::orderBy('fullname')->get();
 
         return view('presences.create', compact('employees'));
     }
 
     public function store(Request $request)
     {
-        if (session('role') == 'HR') {
-            $validated = $request->validate([
-                'employee_id' => 'required|exists:employees,id',
-                'check_in' => 'required',
-                'check_out' => 'required',
-                'date' => 'required|date',
-                'status' => 'required|string',
-                'latitude' => 'nullable',
-                'longitude' => 'nullable',
-            ]);
-
-            Presence::create($validated);
-        } else {
-            Presence::create([
-                'employee_id' => session('employee_id'),
-                'check_in' => Carbon::now()->format('Y-m-d H:i:s'),
-                'latitude' => $request->latitude,
-                'longitude' => $request->longitude,
-                'date' => Carbon::now()->format('Y-m-d'),
-                'status' => 'present',
-            ]);
+        // Karyawan biasa: store lama sekarang berarti check in hari ini.
+        if (session('role') !== 'HR') {
+            return $this->checkIn($request);
         }
 
-        return redirect()->route('presences.index')->with('success', 'Presence recorded successfully.');
+        $validated = $request->validate($this->manualRules());
+
+        $this->presenceService->manualRecord($validated);
+
+        return redirect()->route('presences.index')
+            ->with('success', 'Presensi manual berhasil dicatat.');
+    }
+
+    public function show(Presence $presence)
+    {
+        $this->authorizeOwnerOrHr($presence);
+
+        return redirect()->route('presences.index');
     }
 
     public function edit(Presence $presence)
     {
         $this->authorizeOwnerOrHr($presence);
-        $employees = Employee::all();
+        $employees = session('role') === 'HR'
+            ? Employee::orderBy('fullname')->get()
+            : collect();
 
         return view('presences.edit', compact('presence', 'employees'));
     }
@@ -70,24 +139,25 @@ class PresenceController extends Controller
     {
         $this->authorizeOwnerOrHr($presence);
 
-        $validated = $request->validate([
-            'employee_id' => 'required|exists:employees,id',
-            'check_in' => 'required',
-            'check_out' => 'nullable',
-            'date' => 'required|date',
-            'status' => 'required|string',
-            'latitude' => 'nullable',
-            'longitude' => 'nullable',
-        ]);
+        $validated = $request->validate($this->manualRules(
+            employeeRequired: session('role') === 'HR'
+        ));
 
         // Karyawan biasa tidak bisa memindahkan presensinya ke orang lain.
-        if (session('role') != 'HR') {
+        if (session('role') !== 'HR') {
             $validated['employee_id'] = session('employee_id');
         }
 
-        $presence->update($validated);
+        // Status yang tidak diubah dihitung ulang dari jam masuk/pulang;
+        // status yang diganti HR/owner dianggap dipaksa manual.
+        if (($validated['status'] ?? null) === $presence->status) {
+            $validated['status'] = null;
+        }
 
-        return redirect()->route('presences.index')->with('success', 'Presence updated successfully.');
+        $this->presenceService->updateRecord($presence, $validated);
+
+        return redirect()->route('presences.index')
+            ->with('success', 'Presensi berhasil diperbarui.');
     }
 
     public function destroy(Presence $presence)
@@ -95,7 +165,23 @@ class PresenceController extends Controller
         $this->authorizeOwnerOrHr($presence);
         $presence->delete();
 
-        return redirect()->route('presences.index')->with('success', 'Presence deleted successfully.');
+        return redirect()->route('presences.index')
+            ->with('success', 'Presensi berhasil dihapus.');
+    }
+
+    private function manualRules(bool $employeeRequired = true): array
+    {
+        return [
+            'employee_id' => [$employeeRequired ? 'required' : 'nullable', 'exists:employees,id'],
+            'date' => ['required', 'date'],
+            'checked_in_at' => ['nullable', 'date'],
+            'checked_out_at' => ['nullable', 'date', 'after:checked_in_at'],
+            'status' => ['nullable', Rule::in(array_keys(Presence::STATUSES))],
+            'location_type' => ['nullable', Rule::in(array_keys(Presence::LOCATIONS))],
+            'notes' => ['nullable', 'string', 'max:1000'],
+            'latitude' => ['nullable', 'string', 'max:50'],
+            'longitude' => ['nullable', 'string', 'max:50'],
+        ];
     }
 
     private function authorizeOwnerOrHr(Presence $presence): void

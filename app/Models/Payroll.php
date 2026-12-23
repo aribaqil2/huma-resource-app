@@ -44,11 +44,21 @@ class Payroll extends Model
         'employer_cost',
         'status',
         'pay_date',
+        'overtime_pay',
+        'overtime_hours',
+        'unpaid_leave_days',
+        'unpaid_leave_deduction',
     ];
 
     protected function casts(): array
     {
-        return ['pay_date' => 'date'];
+        return [
+            'pay_date' => 'date',
+            'overtime_pay' => 'float',
+            'overtime_hours' => 'float',
+            'unpaid_leave_days' => 'integer',
+            'unpaid_leave_deduction' => 'float',
+        ];
     }
 
     public function employee()

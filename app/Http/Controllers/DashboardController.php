@@ -2,9 +2,8 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\Employee;
 use App\Models\Department;
+use App\Models\Employee;
 use App\Models\Payroll;
 use App\Models\Presence;
 use App\Models\Task;
@@ -14,75 +13,41 @@ class DashboardController extends Controller
     public function index()
     {
         $employee = Employee::count();
-    $department = Department::count();
-    $payroll = Payroll::count();
+        $department = Department::count();
+        $payroll = Payroll::count();
 
-    // Logika Filter Berdasarkan Role
-    if (session('role') == 'HR') {
-        // Jika HR: Ambil semua data kehadiran dan semua tugas
-        $presence = Presence::count();
-        $tasks = Task::all();
-    } else {
-        // Jika Karyawan:
-        // 1. Ambil jumlah kehadiran milik sendiri
-        $presence = Presence::where('employee_id', session('employee_id'))
-                            ->where('status', 'present')
-                            ->count();
-                            
-        // 2. Ambil tugas yang HANYA dimiliki oleh karyawan yang sedang login
-        // Kita memfilter tabel 'tasks' lewat relasi 'employee' yang ada di model Task
-        $tasks = Task::whereHas('employee', function($query) {
-            $query->where('id', session('employee_id')); 
-            // Catatan: Jika primary key di tabel employees Anda bukan 'id' (misal: 'employee_id'),
-            // ganti 'id' di atas dengan nama primary key yang sesuai.
-        })->get();
-    }
+        // Kehadiran dihitung dari status hadir dan terlambat; HR melihat
+        // semua karyawan, karyawan biasa hanya kehadiran dan tugasnya.
+        $presence = Presence::whereIn('status', [Presence::STATUS_PRESENT, Presence::STATUS_LATE])
+            ->when(session('role') != 'HR', fn ($query) => $query
+                ->where('employee_id', session('employee_id')))
+            ->count();
+
+        $tasks = session('role') == 'HR'
+            ? Task::all()
+            : Task::whereHas('employee', function ($query) {
+                $query->where('id', session('employee_id'));
+            })->get();
+
         return view('dashboard.index', compact('employee', 'department', 'payroll', 'presence', 'tasks'));
     }
 
+    /** Data grafik kehadiran (hadir + terlambat) per bulan tahun ini. */
     public function presence()
     {
-        // $data = Presence::where('status', 'present')
-        //     ->selectRaw('MONTH(date) as month, YEAR(date) as year, COUNT(*) as total_present')
-        //     ->groupBy('year', 'month')
-        //     ->orderBy('month', 'asc') // Jan, Feb, Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec
-        //     ->get();
+        $data = Presence::whereIn('status', [Presence::STATUS_PRESENT, Presence::STATUS_LATE])
+            ->whereYear('date', date('Y'))
+            ->when(session('role') != 'HR', fn ($query) => $query
+                ->where('employee_id', session('employee_id')))
+            ->selectRaw('MONTH(date) as month, COUNT(*) as total_present')
+            ->groupBy('month')
+            ->pluck('total_present', 'month');
 
-        // $temp = [];
-        // $i = 0;
+        $monthlyData = [];
+        for ($month = 1; $month <= 12; $month++) {
+            $monthlyData[] = $data->get($month, 0);
+        }
 
-        // foreach ($data as $item) {
-        //     $temp[$i] = $item->total_present;
-        //     $i++;
-        // }
-
-        // return response()->json($temp);
-
-        // 1. Cek Hak Akses Role
-        if (session('role') == 'HR') {
-    // Jika HR: Hitung absensi 'present' dari SELURUH karyawan pada tahun ini
-    $data = Presence::where('status', 'present')
-        ->whereYear('date', date('Y'))
-        ->selectRaw('MONTH(date) as month, COUNT(*) as total_present')
-        ->groupBy('month')
-        ->pluck('total_present', 'month');
-} else {
-    // Jika Karyawan Biasa: Hanya hitung absensi milik 'employee_id' yang sedang login
-    $data = Presence::where('status', 'present')
-        ->whereYear('date', date('Y'))
-        ->where('employee_id', session('employee_id'))
-        ->selectRaw('MONTH(date) as month, COUNT(*) as total_present')
-        ->groupBy('month')
-        ->pluck('total_present', 'month');
-}
-
-// 2. Mapping Data ke Array untuk Chart.js (Ubah batas ke 12 untuk Januari - Desember)
-$monthlyData = [];
-for ($month = 1; $month <= 12; $month++) {
-    $monthlyData[] = $data->get($month, 0);
-}
-
-// 3. Kembalikan data dalam bentuk JSON bersih ke JavaScript Fetch
-return response()->json($monthlyData);
+        return response()->json($monthlyData);
     }
 }

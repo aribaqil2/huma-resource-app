@@ -28,6 +28,10 @@ class CompanySettingController extends Controller
             'logo' => 'nullable|image|max:2048',
             'jkk_rate_percent' => 'required|numeric|min:0|max:5',
             'pay_day' => 'required|integer|min:1|max:28',
+            'work_start_time' => 'required|date_format:H:i',
+            'work_end_time' => 'required|date_format:H:i|after:work_start_time',
+            'late_tolerance_minutes' => 'required|integer|min:0|max:120',
+            'work_days_per_week' => 'required|integer|in:5,6',
         ]);
 
         $company = CompanySetting::current();

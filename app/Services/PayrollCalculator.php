@@ -12,7 +12,9 @@ use InvalidArgumentException;
  * adalah penghasilan tunai ditambah premi BPJS Kesehatan, JKK, dan JKM
  * yang dibayar perusahaan, karena premi tersebut merupakan penghasilan
  * karyawan. Iuran JHT/JP perusahaan tidak masuk bruto kena pajak.
- * Semua hasil dibulatkan ke rupiah penuh terdekat.
+ * Upah lembur menambah bruto (dan bruto kena pajak); potongan cuti tanpa
+ * gaji mengurangi bruto kena pajak dan gaji bersih. Semua hasil
+ * dibulatkan ke rupiah penuh terdekat.
  */
 class PayrollCalculator
 {
@@ -30,6 +32,8 @@ class PayrollCalculator
         string $taxStatus,
         CarbonInterface $periodDate,
         ?float $jkkEmployerRate = null,
+        float $overtimePay = 0,
+        float $unpaidLeaveDeduction = 0,
     ): array {
         $config = $this->config['bpjs'];
         $fixedAllowanceTotal = $this->money(array_sum($fixedAllowances));
@@ -50,10 +54,13 @@ class PayrollCalculator
             'jkm_employer' => $this->money($bpjsBase * $config['jkm']['employer_rate']),
         ];
 
-        $grossSalary = $this->money($bpjsBase + $otherEarnings);
-        $taxableGross = $this->money(
-            $grossSalary + $bpjs['health_employer'] + $bpjs['jkk_employer'] + $bpjs['jkm_employer']
-        );
+        $overtimePay = $this->money($overtimePay);
+        $unpaidLeaveDeduction = $this->money($unpaidLeaveDeduction);
+        $grossSalary = $this->money($bpjsBase + $otherEarnings + $overtimePay);
+        $taxableGross = $this->money(max(0,
+            $grossSalary - $unpaidLeaveDeduction
+            + $bpjs['health_employer'] + $bpjs['jkk_employer'] + $bpjs['jkm_employer']
+        ));
         $terCategory = $this->terCategory($taxStatus);
         $terRate = $this->terRate($taxableGross, $terCategory);
         $incomeTax = $this->money($taxableGross * $terRate);
@@ -61,7 +68,9 @@ class PayrollCalculator
         $employeeBpjsTotal = $bpjs['health_employee'] + $bpjs['jht_employee'] + $bpjs['jp_employee'];
         $employerBpjsTotal = $bpjs['health_employer'] + $bpjs['jht_employer'] + $bpjs['jp_employer']
             + $bpjs['jkk_employer'] + $bpjs['jkm_employer'];
-        $totalDeductions = $this->money($employeeBpjsTotal + $incomeTax + $otherDeductions);
+        $totalDeductions = $this->money(
+            $employeeBpjsTotal + $incomeTax + $otherDeductions + $unpaidLeaveDeduction
+        );
 
         return [
             'basic_salary' => $this->money($basicSalary),
@@ -69,6 +78,8 @@ class PayrollCalculator
             'bpjs_base' => $bpjsBase,
             'other_earnings' => $this->money($otherEarnings),
             'other_deductions' => $this->money($otherDeductions),
+            'overtime_pay' => $overtimePay,
+            'unpaid_leave_deduction' => $unpaidLeaveDeduction,
             'gross_salary' => $grossSalary,
             'taxable_gross' => $taxableGross,
             'tax_status' => $taxStatus,
@@ -80,7 +91,7 @@ class PayrollCalculator
             'employer_bpjs_total' => $employerBpjsTotal,
             'total_deductions' => $totalDeductions,
             'net_salary' => $this->money($grossSalary - $totalDeductions),
-            'employer_cost' => $this->money($grossSalary + $employerBpjsTotal),
+            'employer_cost' => $this->money($grossSalary - $unpaidLeaveDeduction + $employerBpjsTotal),
         ];
     }
 

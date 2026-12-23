@@ -11,7 +11,9 @@ use App\Http\Controllers\PresenceController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PayrollPeriodController;
 use App\Http\Controllers\CompanySettingController;
+use App\Http\Controllers\HolidayController;
 use App\Http\Controllers\LeaveRequestController;
+use App\Http\Controllers\OvertimeRequestController;
 use App\Models\Department;
 
 Route::get('/', function () {
@@ -30,8 +32,18 @@ Route::middleware('auth')->group(function () {
     //handle roles
     Route::resource('/roles', RoleController::class)->middleware(['role:HR']);
 
-    //handle presence
+    //handle presence (check-in/check-out didefinisikan sebelum resource
+    //agar tidak tertangkap route show presences/{presence})
+    Route::post('/presences/check-in', [PresenceController::class, 'checkIn'])
+        ->name('presences.check-in')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::post('/presences/check-out', [PresenceController::class, 'checkOut'])
+        ->name('presences.check-out')->middleware(['role:HR,Developer,Manager,Data Entry']);
     Route::resource('/presences', PresenceController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
+
+    //handle holidays (HR only)
+    Route::resource('/holidays', HolidayController::class)
+        ->only(['index', 'store', 'destroy'])
+        ->middleware(['role:HR']);
 
     //handle payroll
     Route::resource('/payrolls', PayrollController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
@@ -51,10 +63,25 @@ Route::middleware('auth')->group(function () {
     Route::put('/company-settings', [CompanySettingController::class, 'update'])
         ->name('company-settings.update')->middleware(['role:HR']);
 
-    //handle leave-request
-    Route::resource('/leave-requests', LeaveRequestController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
+    //handle overtime (approve/reject HR saja)
+    Route::resource('/overtime', OvertimeRequestController::class)
+        ->only(['index', 'create', 'store', 'destroy'])
+        ->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::post('/overtime/{overtime}/approve', [OvertimeRequestController::class, 'approve'])
+        ->name('overtime.approve')->middleware(['role:HR']);
+    Route::post('/overtime/{overtime}/reject', [OvertimeRequestController::class, 'reject'])
+        ->name('overtime.reject')->middleware(['role:HR']);
+
+    //handle leave-request (confirm/reject HR saja)
+    Route::resource('/leave-requests', LeaveRequestController::class)
+        ->except(['show'])
+        ->middleware(['role:HR,Developer,Manager,Data Entry']);
     Route::post('/leave-requests/confirm/{id}', [LeaveRequestController::class, 'confirm'])->name('leave-requests.confirm')->middleware(['role:HR']);
     Route::post('/leave-requests/reject/{id}', [LeaveRequestController::class, 'reject'])->name('leave-requests.reject')->middleware(['role:HR']);
+    Route::post('/leave-requests/{leaveRequest}/cancel', [LeaveRequestController::class, 'cancel'])
+        ->name('leave-requests.cancel')->middleware(['role:HR,Developer,Manager,Data Entry']);
+    Route::get('/leave-requests/{leaveRequest}/attachment', [LeaveRequestController::class, 'downloadAttachment'])
+        ->name('leave-requests.download-attachment')->middleware(['role:HR,Developer,Manager,Data Entry']);
 
     //Hande tasks
     Route::resource('/tasks', TaskController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);

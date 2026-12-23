@@ -7,6 +7,8 @@
 |
 | BPJS Kesehatan: Perpres 82/2018 jo. Perpres 64/2020.
 | JHT: PP 46/2015. JP: PP 45/2015. JKK & JKM: PP 44/2015.
+| Lembur: PP 35/2021 Pasal 31 (upah sejam = 1/173 upah sebulan) dan
+| Pasal 32 (pengali jam lembur); batas jam lembur Pasal 26.
 | PPh 21 TER: Lampiran PP 58/2023 (tabel [batas atas bruto, tarif]).
 | Batas upah JP berubah tiap Maret; entri terakhir yang tanggal
 | berlakunya sudah lewat pada tanggal periode yang dipakai.
@@ -39,6 +41,46 @@ return [
         ],
         'jkm' => [
             'employer_rate' => 0.003,
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Upah lembur (PP 35/2021)
+    |--------------------------------------------------------------------------
+    |
+    | Upah sejam = upah sebulan / 173. Pengali dinyatakan sebagai tingkatan
+    | jam berurutan: "hours" adalah jumlah jam pada pengali tersebut
+    | (null = tanpa batas, tingkatan terakhir hari libur juga berlaku untuk
+    | jam selebihnya). Hari kerja: jam pertama 1,5x, jam berikutnya 2x.
+    | Hari libur/istirahat mingguan pola 5 hari kerja: 8 jam pertama 2x,
+    | jam ke-9 3x, jam ke-10 s.d. ke-12 4x. Pola 6 hari kerja: 7 jam
+    | pertama 2x, jam ke-8 3x, jam ke-9 s.d. ke-11 4x.
+    |
+    */
+    'overtime' => [
+        'hourly_divisor' => 173,
+        'max_hours' => [
+            'workday' => 4,
+            'holiday' => 12,
+        ],
+        'multipliers' => [
+            'workday' => [
+                ['hours' => 1, 'multiplier' => 1.5],
+                ['hours' => null, 'multiplier' => 2],
+            ],
+            'holiday' => [
+                5 => [
+                    ['hours' => 8, 'multiplier' => 2],
+                    ['hours' => 1, 'multiplier' => 3],
+                    ['hours' => 3, 'multiplier' => 4],
+                ],
+                6 => [
+                    ['hours' => 7, 'multiplier' => 2],
+                    ['hours' => 1, 'multiplier' => 3],
+                    ['hours' => 3, 'multiplier' => 4],
+                ],
+            ],
         ],
     ],
 
