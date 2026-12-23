@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\CompanySetting;
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Employee;
 use App\Models\OvertimeRequest;
+use App\Services\ApprovalService;
 use App\Services\OvertimeCalculator;
 use App\Services\WorkCalendarService;
 use Carbon\Carbon;
@@ -14,9 +15,12 @@ use Illuminate\Validation\ValidationException;
 
 class OvertimeRequestController extends Controller
 {
+    use CurrentEmployee;
+
     public function __construct(
         private WorkCalendarService $calendar,
         private OvertimeCalculator $calculator,
+        private ApprovalService $approvals,
     ) {}
 
     public function index(Request $request)
@@ -26,8 +30,13 @@ class OvertimeRequestController extends Controller
             'status' => $request->input('status'),
         ];
 
-        $overtimeRequests = OvertimeRequest::with(['employee', 'approver'])
-            ->when(! $this->isHr(), fn ($query) => $query->where('employee_id', $this->employeeId()))
+        // Lingkup data: HR semua, Manager tim + diri, selain itu diri.
+        $visibleIds = $this->visibleEmployeeIds('overtime.view_team');
+        $overtimeRequests = OvertimeRequest::with([
+            'employee.supervisor', 'approver', 'supervisorApprover', 'hrApprover',
+        ])
+            ->when($visibleIds !== null,
+                fn ($query) => $query->whereIn('employee_id', $visibleIds))
             ->when(
                 $filters['month'] && preg_match('/^\d{4}-\d{2}$/', $filters['month']),
                 fn ($query) => $query
@@ -47,6 +56,12 @@ class OvertimeRequestController extends Controller
             'filters' => $filters,
             'statuses' => OvertimeRequest::STATUSES,
             'isHr' => $this->isHr(),
+            'showEmployeeColumn' => $this->isHr()
+                || $this->hasPermission('overtime.view_team'),
+            'canDecideIds' => $overtimeRequests
+                ->filter(fn (OvertimeRequest $overtime) => $this->approvals
+                    ->canDecide($overtime, $this->currentEmployee()))
+                ->pluck('id')->all(),
             'currentEmployeeId' => $this->employeeId(),
         ]);
     }
@@ -55,7 +70,7 @@ class OvertimeRequestController extends Controller
     {
         return view('overtime.create', [
             'employees' => $this->isHr()
-                ? Employee::whereRaw('LOWER(status) = ?', ['active'])->orderBy('fullname')->get()
+                ? Employee::working()->orderBy('fullname')->get()
                 : collect(),
             'isHr' => $this->isHr(),
         ]);
@@ -104,6 +119,8 @@ class OvertimeRequestController extends Controller
 
         $this->assertNoOverlap($employeeId, $date, $startMinutes, $endMinutes);
 
+        $employee = Employee::findOrFail($employeeId);
+
         OvertimeRequest::create([
             'employee_id' => $employeeId,
             'date' => $date,
@@ -111,71 +128,77 @@ class OvertimeRequestController extends Controller
             'end_time' => $validated['end_time'],
             'hours' => $hours,
             'reason' => $validated['reason'],
-            'status' => OvertimeRequest::STATUS_PENDING,
+            'status' => $this->approvals->initialStatus($employee),
             'amount' => 0,
         ]);
 
         return redirect()->route('overtime.index')
-            ->with('success', 'Pengajuan lembur dibuat dan menunggu persetujuan HR.');
+            ->with('success', 'Pengajuan lembur dibuat dan menunggu persetujuan.');
     }
 
     /**
-     * Setujui lembur (HR saja, dijaga middleware route). Pengaju tidak
-     * pernah bisa menyetujui lemburnya sendiri, termasuk bila ia HR;
-     * pengajuan HR harus disetujui HR lain.
+     * Setujui satu tahap: atasan langsung pada tahap atasan, HR pada
+     * tahap final (nominal dihitung saat final). Pengaju tidak pernah
+     * bisa menyetujui lemburnya sendiri, termasuk bila ia HR.
      */
-    public function approve(OvertimeRequest $overtime)
+    public function approve(Request $request, OvertimeRequest $overtime)
     {
-        if ($overtime->status !== OvertimeRequest::STATUS_PENDING) {
+        $overtime->loadMissing('employee.supervisor');
+
+        if (! $overtime->isPending()) {
             return back()->with('error', 'Hanya pengajuan lembur yang menunggu persetujuan yang bisa disetujui.');
         }
 
-        if ($this->employeeId() === $overtime->employee_id) {
+        if ($this->isHr() && $this->employeeId() === $overtime->employee_id) {
             return back()->with('error', 'Anda tidak bisa menyetujui pengajuan lembur Anda sendiri. '
-                .'Minta HR lain untuk menyetujuinya.');
+                .'Minta atasan/HR lain untuk menyetujuinya.');
         }
 
-        $company = CompanySetting::current();
-        $employee = $overtime->employee;
+        abort_unless(
+            $this->approvals->canDecide($overtime, $this->currentEmployee()), 403);
 
-        $overtime->update([
-            'status' => OvertimeRequest::STATUS_APPROVED,
-            'amount' => $this->calculator->calculate(
-                monthlyWageBase: $employee->bpjsBase(),
-                hours: (float) $overtime->hours,
-                isHolidayOrRestDay: ! $this->calendar->isWorkday($overtime->date, $company),
-                workDaysPerWeek: (int) $company->work_days_per_week,
-            ),
-            'approved_by' => $this->employeeId(),
-            'approved_at' => now(),
-            'rejection_reason' => null,
-        ]);
+        $status = $this->approvals->approve($overtime, $this->currentEmployee());
 
-        return redirect()->route('overtime.index')->with('success', 'Pengajuan lembur disetujui.');
+        return $this->redirectAfterDecision($request)
+            ->with('success', $status === OvertimeRequest::STATUS_APPROVED
+                ? 'Pengajuan lembur disetujui (final).'
+                : 'Pengajuan lembur disetujui atasan dan diteruskan ke HR.');
     }
 
-    /** Tolak lembur (HR saja); alasan penolakan wajib diisi. */
+    /** Tolak pada tahap saat ini; alasan penolakan wajib diisi. */
     public function reject(Request $request, OvertimeRequest $overtime)
     {
-        if ($overtime->status !== OvertimeRequest::STATUS_PENDING) {
+        $overtime->loadMissing('employee.supervisor');
+
+        if (! $overtime->isPending()) {
             return back()->with('error', 'Hanya pengajuan lembur yang menunggu persetujuan yang bisa ditolak.');
         }
 
-        if ($this->employeeId() === $overtime->employee_id) {
+        if ($this->isHr() && $this->employeeId() === $overtime->employee_id) {
             return back()->with('error', 'Anda tidak bisa menolak pengajuan lembur Anda sendiri. '
-                .'Batalkan pengajuan tersebut atau minta HR lain memprosesnya.');
+                .'Batalkan pengajuan tersebut atau minta atasan/HR lain memprosesnya.');
         }
+
+        abort_unless(
+            $this->approvals->canDecide($overtime, $this->currentEmployee()), 403);
 
         $validated = $request->validate([
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $overtime->update([
-            'status' => OvertimeRequest::STATUS_REJECTED,
-            'rejection_reason' => $validated['rejection_reason'],
-        ]);
+        $this->approvals->reject(
+            $overtime, $this->currentEmployee(), $validated['rejection_reason']);
 
-        return redirect()->route('overtime.index')->with('success', 'Pengajuan lembur ditolak.');
+        return $this->redirectAfterDecision($request)
+            ->with('success', 'Pengajuan lembur ditolak.');
+    }
+
+    /** Dari kotak Persetujuan kembali ke sana, selain itu ke daftar lembur. */
+    private function redirectAfterDecision(Request $request)
+    {
+        return $request->input('redirect_to') === 'approvals'
+            ? redirect()->route('approvals.index')
+            : redirect()->route('overtime.index');
     }
 
     /**
@@ -189,7 +212,7 @@ class OvertimeRequestController extends Controller
             403
         );
 
-        if ($overtime->status !== OvertimeRequest::STATUS_PENDING) {
+        if (! $overtime->isPending()) {
             return back()->with('error', 'Hanya pengajuan lembur yang menunggu persetujuan yang bisa dibatalkan.');
         }
 
@@ -204,7 +227,7 @@ class OvertimeRequestController extends Controller
         $overlaps = OvertimeRequest::query()
             ->where('employee_id', $employeeId)
             ->whereDate('date', $date)
-            ->whereIn('status', [OvertimeRequest::STATUS_PENDING, OvertimeRequest::STATUS_APPROVED])
+            ->whereIn('status', [...OvertimeRequest::PENDING_STATUSES, OvertimeRequest::STATUS_APPROVED])
             ->get()
             ->contains(fn (OvertimeRequest $existing) => $startMinutes < $this->minutesOfDay($existing->end_time)
                 && $endMinutes > $this->minutesOfDay($existing->start_time));
@@ -222,17 +245,5 @@ class OvertimeRequestController extends Controller
         [$hour, $minute] = array_map('intval', explode(':', substr($time, 0, 5)));
 
         return $hour * 60 + $minute;
-    }
-
-    private function employeeId(): ?int
-    {
-        $id = session('employee_id');
-
-        return $id === null ? null : (int) $id;
-    }
-
-    private function isHr(): bool
-    {
-        return session('role') === 'HR';
     }
 }

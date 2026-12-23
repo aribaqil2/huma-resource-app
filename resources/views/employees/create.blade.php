@@ -57,22 +57,21 @@
                         </div>
                         <div class="mb-3">
                             <label for="" class="form-label">Phone Number</label>
-                            <input type="text" class="form-control" id="phone_number" name="phone_number" required>
+                            <input type="text" class="form-control" id="phone_number" name="phone_number">
                             @error('phone_number')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>
                         <div class="mb-3">
                             <label for="description" class="form-label">Address</label>
-                            <textarea class="form-control @error('address') is-invalid @enderror" id="address" name="address" rows="3"
-                                required></textarea>
+                            <textarea class="form-control @error('address') is-invalid @enderror" id="address" name="address" rows="3"></textarea>
                             @error('address')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
                         </div>
                         <div class="mb-3">
                             <label for="" class="form-label">Birth Date</label>
-                            <input type="date" class="form-control date" id="birth_date" name="birth_date" required>
+                            <input type="date" class="form-control date" id="birth_date" name="birth_date">
                             @error('birth_date')
                                 <div class="invalid-feedback">{{ $message }}</div>
                             @enderror
@@ -122,9 +121,11 @@
                             <select name="status" class="form-select @error('status') is-invalid @enderror" id="status"
                                 required>
                                 <option value="">Select Status</option>
-                                <option value="active" {{ old('status') == 'active' ? 'selected' : '' }}>Active</option>
-                                <option value="inactive" {{ old('status') == 'inactive' ? 'selected' : '' }}>Inactive
-                                </option>
+                                @foreach ($statuses as $value => $label)
+                                    <option value="{{ $value }}" {{ old('status', 'active') == $value ? 'selected' : '' }}>
+                                        {{ $label }}
+                                    </option>
+                                @endforeach
                             </select>
                             @error('status')
                                 <div class="invalid-feedback">{{ $message }}</div>
@@ -139,6 +140,8 @@
                             @enderror
                         </div>
 
+
+                        @include('employees._organization_fields')
 
                         @include('employees._payroll_fields')
 

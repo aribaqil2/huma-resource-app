@@ -2,26 +2,35 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Employee;
 use App\Models\Task;
 use App\Models\TaskSubmission;
+use App\Services\AuditLogger;
 use App\Services\TaskWorkflowService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 class TaskController extends Controller
 {
-    public function __construct(private readonly TaskWorkflowService $workflow) {}
+    use CurrentEmployee;
+
+    public function __construct(
+        private readonly TaskWorkflowService $workflow,
+        private readonly AuditLogger $audit,
+    ) {}
 
     public function index()
     {
         $query = Task::with(['employee', 'creator'])->latest();
 
-        if (! $this->isHr()) {
-            $employeeId = $this->employeeId();
+        // Lingkup: HR semua; Manager tugas tim + dirinya (penerima
+        // maupun pembuat); selain itu hanya tugasnya sendiri.
+        $visibleIds = $this->visibleEmployeeIds('tasks.view_team');
+        if ($visibleIds !== null) {
             $query->where(fn ($q) => $q
-                ->where('assigned_to', $employeeId)
-                ->orWhere('created_by', $employeeId));
+                ->whereIn('assigned_to', $visibleIds)
+                ->orWhereIn('created_by', $visibleIds));
         }
 
         return view('tasks.index', ['tasks' => $query->get()]);
@@ -152,6 +161,17 @@ class TaskController extends Controller
             $validated['review_comment'] ?? null
         );
 
+        $this->audit->log(
+            $validated['action'] === 'approve' ? 'approved' : 'rejected',
+            $task,
+            "Review tugas \"{$task->title}\": "
+                .($validated['action'] === 'approve' ? 'disetujui' : 'revisi diminta'),
+            ['status' => Task::STATUS_SUBMITTED],
+            ['status' => $task->fresh()->status,
+                'review_comment' => $validated['review_comment'] ?? null],
+            $this->currentEmployee(),
+        );
+
         return redirect()->route('tasks.show', $task)->with(
             'success',
             $validated['action'] === 'approve'
@@ -194,7 +214,28 @@ class TaskController extends Controller
 
     private function authorizeVisible(Task $task): void
     {
-        abort_unless($task->isVisibleTo($this->employeeId(), $this->isHr()), 403);
+        abort_unless($this->canViewTask($task), 403);
+    }
+
+    /**
+     * Tugas terlihat oleh HR, penerima, pembuat, atasan langsung
+     * penerima, dan Manager pemilik izin tugas tim untuk bawahannya.
+     */
+    private function canViewTask(Task $task): bool
+    {
+        if ($task->isVisibleTo($this->employeeId(), $this->isHr())) {
+            return true;
+        }
+
+        $assignee = $task->employee;
+        if ($assignee !== null && $this->employeeId() === $assignee->supervisor_id) {
+            return true;
+        }
+
+        $visibleIds = $this->visibleEmployeeIds('tasks.view_team');
+
+        return $visibleIds === null
+            || in_array($task->assigned_to, $visibleIds, true);
     }
 
     private function isAssignee(Task $task): bool
@@ -203,9 +244,10 @@ class TaskController extends Controller
     }
 
     /**
-     * Review hanya oleh pembuat tugas atau HR, dan tidak pernah oleh
-     * penerima tugas sendiri (tanpa self-review, termasuk bila ia HR).
-     * Bila pembuat = penerima, HR lain yang harus mereview.
+     * Review oleh pembuat tugas, atasan langsung penerima, atau HR,
+     * dan tidak pernah oleh penerima sendiri (tanpa self-review,
+     * termasuk bila ia HR). Bila pembuat = penerima, atasan/HR lain
+     * yang harus mereview.
      */
     private function canReview(Task $task): bool
     {
@@ -213,18 +255,8 @@ class TaskController extends Controller
             return false;
         }
 
-        return $this->isHr() || $this->employeeId() === $task->created_by;
-    }
-
-    private function employeeId(): ?int
-    {
-        $id = session('employee_id');
-
-        return $id === null ? null : (int) $id;
-    }
-
-    private function isHr(): bool
-    {
-        return session('role') === 'HR';
+        return $this->isHr()
+            || $this->employeeId() === $task->created_by
+            || $this->employeeId() === $task->employee?->supervisor_id;
     }
 }

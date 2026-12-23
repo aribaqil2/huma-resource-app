@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\Employee;
 use App\Models\Presence;
 use App\Services\PresenceService;
@@ -11,6 +12,8 @@ use Illuminate\Validation\Rule;
 
 class PresenceController extends Controller
 {
+    use CurrentEmployee;
+
     public function __construct(private PresenceService $presenceService) {}
 
     public function index(Request $request)
@@ -20,13 +23,22 @@ class PresenceController extends Controller
             'employee_id' => ['nullable', 'integer', 'exists:employees,id'],
         ]);
 
-        $isHr = session('role') === 'HR';
+        $isHr = $this->isHr();
         $month = $validated['month'] ?? now()->format('Y-m');
         $monthStart = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
-        $employeeId = $isHr ? ($validated['employee_id'] ?? null) : session('employee_id');
+        // Lingkup: HR semua, Manager tim + diri, selain itu diri.
+        // Filter karyawan di luar lingkup menghasilkan daftar kosong,
+        // bukan kebocoran data tim lain.
+        $visibleIds = $this->visibleEmployeeIds('presence.view_team');
+        $canFilterEmployees = $visibleIds === null || count($visibleIds) > 1;
+        $employeeId = $canFilterEmployees
+            ? ($validated['employee_id'] ?? null)
+            : $this->employeeId();
 
         $presences = Presence::with('employee')
             ->whereBetween('date', [$monthStart->toDateString(), $monthStart->copy()->endOfMonth()->toDateString()])
+            ->when($visibleIds !== null,
+                fn ($query) => $query->whereIn('employee_id', $visibleIds))
             ->when($employeeId, fn ($query) => $query->where('employee_id', $employeeId))
             ->orderByDesc('date')
             ->orderByDesc('checked_in_at')
@@ -44,14 +56,19 @@ class PresenceController extends Controller
             ->sortBy(fn ($row) => $row['employee']?->fullname)
             ->values();
 
-        $todayPresence = Presence::where('employee_id', session('employee_id'))
+        $todayPresence = Presence::where('employee_id', $this->employeeId())
             ->whereDate('date', now()->toDateString())
             ->first();
-        $employees = $isHr ? Employee::orderBy('fullname')->get() : collect();
+        $employees = $canFilterEmployees
+            ? Employee::query()
+                ->when($visibleIds !== null,
+                    fn ($query) => $query->whereIn('id', $visibleIds))
+                ->orderBy('fullname')->get()
+            : collect();
 
         return view('presences.index', compact(
             'presences', 'recap', 'todayPresence', 'employees', 'isHr', 'month', 'employeeId'
-        ));
+        ) + ['canFilterEmployees' => $canFilterEmployees]);
     }
 
     public function checkIn(Request $request)
@@ -63,7 +80,7 @@ class PresenceController extends Controller
             'longitude' => ['nullable', 'string', 'max:50'],
         ]);
 
-        $employee = Employee::findOrFail(session('employee_id'));
+        $employee = Employee::findOrFail($this->employeeId());
         $presence = $this->presenceService->checkIn(
             $employee,
             $validated['location_type'] ?? Presence::LOCATION_OFFICE,
@@ -84,7 +101,7 @@ class PresenceController extends Controller
 
     public function checkOut(Request $request)
     {
-        $employee = Employee::findOrFail(session('employee_id'));
+        $employee = Employee::findOrFail($this->employeeId());
         $presence = $this->presenceService->checkOut($employee);
 
         return redirect()->route('presences.index')
@@ -93,7 +110,7 @@ class PresenceController extends Controller
 
     public function create()
     {
-        if (session('role') !== 'HR') {
+        if (! $this->isHr()) {
             return redirect()->route('presences.index')
                 ->with('info', 'Gunakan tombol Check In / Check Out untuk mencatat presensi hari ini.');
         }
@@ -106,7 +123,7 @@ class PresenceController extends Controller
     public function store(Request $request)
     {
         // Karyawan biasa: store lama sekarang berarti check in hari ini.
-        if (session('role') !== 'HR') {
+        if (! $this->isHr()) {
             return $this->checkIn($request);
         }
 
@@ -128,7 +145,7 @@ class PresenceController extends Controller
     public function edit(Presence $presence)
     {
         $this->authorizeOwnerOrHr($presence);
-        $employees = session('role') === 'HR'
+        $employees = $this->isHr()
             ? Employee::orderBy('fullname')->get()
             : collect();
 
@@ -140,12 +157,12 @@ class PresenceController extends Controller
         $this->authorizeOwnerOrHr($presence);
 
         $validated = $request->validate($this->manualRules(
-            employeeRequired: session('role') === 'HR'
+            employeeRequired: $this->isHr()
         ));
 
         // Karyawan biasa tidak bisa memindahkan presensinya ke orang lain.
-        if (session('role') !== 'HR') {
-            $validated['employee_id'] = session('employee_id');
+        if (! $this->isHr()) {
+            $validated['employee_id'] = $this->employeeId();
         }
 
         // Status yang tidak diubah dihitung ulang dari jam masuk/pulang;
@@ -187,7 +204,7 @@ class PresenceController extends Controller
     private function authorizeOwnerOrHr(Presence $presence): void
     {
         abort_unless(
-            session('role') === 'HR' || (int) session('employee_id') === $presence->employee_id,
+            $this->isHr() || $this->employeeId() === $presence->employee_id,
             403
         );
     }

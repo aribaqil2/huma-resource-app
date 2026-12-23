@@ -2,12 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\CurrentEmployee;
 use App\Models\CompanySetting;
+use App\Services\AuditLogger;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 class CompanySettingController extends Controller
 {
+    use CurrentEmployee;
+
+    public function __construct(private AuditLogger $audit) {}
+
     public function edit()
     {
         $company = CompanySetting::current();
@@ -35,6 +41,7 @@ class CompanySettingController extends Controller
         ]);
 
         $company = CompanySetting::current();
+        $oldAttributes = $company->getAttributes();
 
         if ($request->hasFile('logo')) {
             if ($company->logo_path) {
@@ -47,6 +54,9 @@ class CompanySettingController extends Controller
         unset($validated['logo'], $validated['jkk_rate_percent']);
 
         $company->update($validated);
+
+        $this->audit->logModelChange('updated', $company, $oldAttributes,
+            'Profil perusahaan diubah', $this->currentEmployee());
 
         return redirect()->route('company-settings.edit')
             ->with('success', 'Profil perusahaan berhasil diperbarui.');

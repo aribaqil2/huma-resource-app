@@ -13,7 +13,7 @@
                 <div class="col-12 col-md-6 order-md-1 order-last">
                     <h3>Lembur</h3>
                     <p class="text-subtitle text-muted">
-                        {{ $isHr ? 'Pengajuan lembur semua karyawan' : 'Pengajuan lembur Anda' }}
+                        {{ $isHr ? 'Pengajuan lembur semua karyawan' : ($showEmployeeColumn ? 'Pengajuan lembur tim Anda' : 'Pengajuan lembur Anda') }}
                     </p>
                 </div>
                 <div class="col-12 col-md-6 order-md-2 order-first">
@@ -70,7 +70,8 @@
 
                     @php
                         $badgeClasses = [
-                            'pending' => 'bg-warning',
+                            'pending_supervisor' => 'bg-warning',
+                            'pending_hr' => 'bg-info',
                             'approved' => 'bg-success',
                             'rejected' => 'bg-danger',
                             'cancelled' => 'bg-secondary',
@@ -81,7 +82,7 @@
                         <table class="table table-striped">
                             <thead>
                                 <tr>
-                                    @if ($isHr)
+                                    @if ($showEmployeeColumn)
                                         <th>Karyawan</th>
                                     @endif
                                     <th>Tanggal</th>
@@ -96,7 +97,7 @@
                             <tbody>
                                 @forelse ($overtimeRequests as $overtime)
                                     <tr>
-                                        @if ($isHr)
+                                        @if ($showEmployeeColumn)
                                             <td>{{ $overtime->employee?->fullname }}</td>
                                         @endif
                                         <td>{{ $overtime->date->format('d-m-Y') }}</td>
@@ -106,7 +107,8 @@
                                             {{ $overtime->reason }}
                                             @if ($overtime->status === 'rejected' && $overtime->rejection_reason)
                                                 <div class="text-danger small">
-                                                    Ditolak: {{ $overtime->rejection_reason }}
+                                                    Ditolak pada tahap {{ $overtime->rejected_stage === 'supervisor' ? 'atasan' : 'HR' }}:
+                                                    {{ $overtime->rejection_reason }}
                                                 </div>
                                             @endif
                                         </td>
@@ -114,9 +116,14 @@
                                             <span class="badge {{ $badgeClasses[$overtime->status] ?? 'bg-secondary' }}">
                                                 {{ $overtime->statusLabel() }}
                                             </span>
-                                            @if ($overtime->approver)
+                                            @if ($overtime->supervisorApprover)
                                                 <div class="small text-muted">
-                                                    oleh {{ $overtime->approver->fullname }}
+                                                    Atasan: {{ $overtime->supervisorApprover->fullname }}
+                                                </div>
+                                            @endif
+                                            @if ($overtime->hrApprover)
+                                                <div class="small text-muted">
+                                                    HR: {{ $overtime->hrApprover->fullname }}
                                                 </div>
                                             @endif
                                         </td>
@@ -124,8 +131,8 @@
                                             {{ $overtime->amount > 0 ? 'Rp'.number_format($overtime->amount, 0, ',', '.') : '-' }}
                                         </td>
                                         <td>
-                                            @if ($overtime->status === 'pending')
-                                                @if ($isHr && $overtime->employee_id !== $currentEmployeeId)
+                                            @if ($overtime->isPending())
+                                                @if (in_array($overtime->id, $canDecideIds, true))
                                                     <form action="{{ route('overtime.approve', $overtime) }}"
                                                         method="POST" style="display: inline">
                                                         @csrf
@@ -143,9 +150,9 @@
                                                             Tolak
                                                         </button>
                                                     </form>
-                                                @elseif ($isHr)
+                                                @elseif ($overtime->employee_id === $currentEmployeeId)
                                                     <div class="small text-muted">
-                                                        Pengajuan Anda sendiri harus disetujui HR lain.
+                                                        Pengajuan Anda sendiri harus disetujui atasan/HR lain.
                                                     </div>
                                                 @endif
                                                 @if ($isHr || $overtime->employee_id === $currentEmployeeId)
@@ -164,7 +171,7 @@
                                     </tr>
                                 @empty
                                     <tr>
-                                        <td colspan="{{ $isHr ? 8 : 7 }}" class="text-center">
+                                        <td colspan="{{ $showEmployeeColumn ? 8 : 7 }}" class="text-center">
                                             Belum ada pengajuan lembur.
                                         </td>
                                     </tr>

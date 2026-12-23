@@ -101,7 +101,7 @@
                             <label class="form-label">Bulan</label>
                             <input type="month" name="month" class="form-control" value="{{ $month }}">
                         </div>
-                        @if ($isHr)
+                        @if ($canFilterEmployees)
                             <div class="col-md-4 mb-2">
                                 <label class="form-label">Karyawan</label>
                                 <select name="employee_id" class="form-control">

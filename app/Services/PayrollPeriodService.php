@@ -36,8 +36,9 @@ class PayrollPeriodService
     public function generate(PayrollPeriod $period): int
     {
         $company = CompanySetting::current();
+        // Karyawan aktif dan masa percobaan sama-sama digaji.
         $employees = Employee::with(['department', 'role'])
-            ->whereRaw('LOWER(status) = ?', ['active'])
+            ->working()
             ->get();
 
         DB::transaction(function () use ($period, $company, $employees) {

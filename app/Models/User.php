@@ -45,6 +45,27 @@ class User extends Authenticatable
         return $this->belongsTo(Employee::class);
     }
 
+    public function isHr(): bool
+    {
+        return (bool) $this->employee?->isHr();
+    }
+
+    public function hasPermission(string $permission): bool
+    {
+        return (bool) $this->employee?->hasPermission($permission);
+    }
+
+    /** @return list<int> id bawahan langsung dan tidak langsung */
+    public function teamMemberIds(): array
+    {
+        return $this->employee?->teamMemberIds() ?? [];
+    }
+
+    public function canViewEmployee(Employee|int $employee): bool
+    {
+        return (bool) $this->employee?->canViewEmployee($employee);
+    }
+
     protected function casts(): array
     {
         return [
