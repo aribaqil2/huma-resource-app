@@ -2,17 +2,19 @@
 
 namespace App\Models;
 
-use GuzzleHttp\Promise\Create;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Employee extends Model
 {
     use HasFactory, SoftDeletes;
 
+    public const TAX_STATUSES = ['TK/0', 'TK/1', 'TK/2', 'TK/3', 'K/0', 'K/1', 'K/2', 'K/3'];
+
     protected $fillable = [
         'fullname',
+        'employee_number',
         'email',
         'phone_number',
         'address',
@@ -20,9 +22,30 @@ class Employee extends Model
         'hire_date',
         'department_id',
         'role_id',
+        'position',
+        'employment_type',
         'status',
-        'salary'
+        'salary',
+        'position_allowance',
+        'transport_allowance',
+        'meal_allowance',
+        'tax_status',
+        'bank_name',
+        'bank_account_number',
+        'bank_account_name',
+        'bpjs_health_number',
+        'bpjs_employment_number',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'salary' => 'float',
+            'position_allowance' => 'float',
+            'transport_allowance' => 'float',
+            'meal_allowance' => 'float',
+        ];
+    }
 
     public function department()
     {
@@ -32,5 +55,20 @@ class Employee extends Model
     public function role()
     {
         return $this->belongsTo(Role::class);
+    }
+
+    public function payrolls()
+    {
+        return $this->hasMany(Payroll::class);
+    }
+
+    /** Komponen tunjangan tetap yang masuk dasar iuran BPJS. */
+    public function fixedAllowances(): array
+    {
+        return [
+            'Tunjangan Jabatan' => (float) $this->position_allowance,
+            'Tunjangan Transport' => (float) $this->transport_allowance,
+            'Tunjangan Makan' => (float) $this->meal_allowance,
+        ];
     }
 }

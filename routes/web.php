@@ -9,6 +9,8 @@ use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\PresenceController;
 use App\Http\Controllers\PayrollController;
+use App\Http\Controllers\PayrollPeriodController;
+use App\Http\Controllers\CompanySettingController;
 use App\Http\Controllers\LeaveRequestController;
 use App\Models\Department;
 
@@ -33,6 +35,21 @@ Route::middleware('auth')->group(function () {
 
     //handle payroll
     Route::resource('/payrolls', PayrollController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);
+
+    //handle payroll periods and company profile (HR only)
+    Route::resource('/payroll-periods', PayrollPeriodController::class)
+        ->only(['index', 'create', 'store', 'show'])
+        ->middleware(['role:HR']);
+    Route::post('/payroll-periods/{payrollPeriod}/generate', [PayrollPeriodController::class, 'generate'])
+        ->name('payroll-periods.generate')->middleware(['role:HR']);
+    Route::post('/payroll-periods/{payrollPeriod}/approve', [PayrollPeriodController::class, 'approve'])
+        ->name('payroll-periods.approve')->middleware(['role:HR']);
+    Route::post('/payroll-periods/{payrollPeriod}/mark-paid', [PayrollPeriodController::class, 'markPaid'])
+        ->name('payroll-periods.mark-paid')->middleware(['role:HR']);
+    Route::get('/company-settings', [CompanySettingController::class, 'edit'])
+        ->name('company-settings.edit')->middleware(['role:HR']);
+    Route::put('/company-settings', [CompanySettingController::class, 'update'])
+        ->name('company-settings.update')->middleware(['role:HR']);
 
     //handle leave-request
     Route::resource('/leave-requests', LeaveRequestController::class)->middleware(['role:HR,Developer,Manager,Data Entry']);

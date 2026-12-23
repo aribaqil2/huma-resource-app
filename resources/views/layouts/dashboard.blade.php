@@ -130,6 +130,18 @@
                                     <span>Payrolls</span>
                                 </a>
                             </li>
+                            <li class="sidebar-item {{ request()->is('payroll-periods*') ? 'active' : '' }}">
+                                <a href="{{ url('/payroll-periods') }}" class='sidebar-link'>
+                                    <i class="bi bi-calendar-check"></i>
+                                    <span>Payroll Periods</span>
+                                </a>
+                            </li>
+                            <li class="sidebar-item {{ request()->is('company-settings') ? 'active' : '' }}">
+                                <a href="{{ url('/company-settings') }}" class='sidebar-link'>
+                                    <i class="bi bi-building"></i>
+                                    <span>Company Profile</span>
+                                </a>
+                            </li>
                             <li class="sidebar-item {{ request()->is('leave-requests') ? 'active' : '' }}">
                                 <a href="{{ url('/leave-requests') }}" class='sidebar-link'>
                                     <i class="bi bi-shift-fill"></i>
